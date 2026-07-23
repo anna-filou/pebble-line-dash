@@ -21,7 +21,22 @@
       "SHOW_MINUTE"
     ],
     "resources": {
-      "media": []
+      "media": [
+        {
+          "type": "font",
+          "name": "FONT_MONTSERRAT_25",
+          "file": "fonts/Montserrat-SemiBold.ttf",
+          "characterRegex": "[0-9:]",
+          "targetPlatforms": ["emery"]
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONTSERRAT_32",
+          "file": "fonts/Montserrat-SemiBold.ttf",
+          "characterRegex": "[0-9:]",
+          "targetPlatforms": ["gabbro"]
+        }
+      ]
     }
   }
 }
