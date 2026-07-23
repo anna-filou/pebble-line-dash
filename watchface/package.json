@@ -1,0 +1,27 @@
+{
+  "name": "line_dash",
+  "author": "pagnotta",
+  "version": "0.1.0",
+  "keywords": ["pebble-watchface"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Line Dash",
+    "uuid": "8a90cb8a-82a7-4dd2-b04b-67ea3f5bc417",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": true
+    },
+    "messageKeys": [
+      "SHOW_MINUTE"
+    ],
+    "resources": {
+      "media": []
+    }
+  }
+}

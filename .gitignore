@@ -1,0 +1,10 @@
+# Pebble build output
+build/
+.lock-waf*
+
+# Node
+node_modules/
+
+# Editors
+.vscode/
+.idea/
