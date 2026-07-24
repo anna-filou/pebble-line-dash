@@ -2,6 +2,9 @@
 build/
 .lock-waf*
 
+# Emulator screenshots (working material)
+screenshots/
+
 # Node
 node_modules/
 

@@ -2,9 +2,10 @@
   "name": "line_dash",
   "author": "pagnotta",
   "version": "0.1.0",
-  "keywords": ["pebble-watchface"],
+  "keywords": [
+    "pebble-watchface"
+  ],
   "private": true,
-  "dependencies": {},
   "pebble": {
     "displayName": "Line Dash",
     "uuid": "8a90cb8a-82a7-4dd2-b04b-67ea3f5bc417",
@@ -18,7 +19,8 @@
       "watchface": true
     },
     "messageKeys": [
-      "SHOW_MINUTE"
+      "SHOW_MINUTE",
+      "HAND_STYLE"
     ],
     "resources": {
       "media": [
@@ -27,16 +29,23 @@
           "name": "FONT_MONTSERRAT_25",
           "file": "fonts/Montserrat-SemiBold.ttf",
           "characterRegex": "[0-9:]",
-          "targetPlatforms": ["emery"]
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "font",
           "name": "FONT_MONTSERRAT_32",
           "file": "fonts/Montserrat-SemiBold.ttf",
           "characterRegex": "[0-9:]",
-          "targetPlatforms": ["gabbro"]
+          "targetPlatforms": [
+            "gabbro"
+          ]
         }
       ]
     }
+  },
+  "dependencies": {
+    "@rebble/clay": "^1.0.10"
   }
 }

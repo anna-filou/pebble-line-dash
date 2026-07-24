@@ -8,3 +8,22 @@ See the [repository README](../README.md) for the project overview.
 pebble build
 pebble install --emulator emery   # or: gabbro
 ```
+
+## Settings
+
+Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
+
+- **Full-length hand** — on: the hand runs across the whole dial; off (default): it ends in a fine needle tip past the hour marks.
+
+### Testing the config page in the emulator
+
+```bash
+pebble emu-app-config --emulator emery
+```
+
+Clay's emulator flow proxies the page through the Pebble-era S3 site
+`clay.pebble.com.s3-website-us-west-2.amazonaws.com`, which is HTTP-only —
+HTTPS-first browsers hang on it for minutes. `src/pkjs/index.js` therefore
+rewrites the proxy URL (emulator branch only, dead code on real hardware) to a
+local copy of the same page in `dev/clay-proxy.html`. The rewrite hardcodes
+this repository's absolute path; adjust it if the repo moves.
