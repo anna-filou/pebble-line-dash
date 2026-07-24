@@ -20,7 +20,8 @@
     },
     "messageKeys": [
       "SHOW_MINUTE",
-      "HAND_STYLE"
+      "HAND_STYLE",
+      "ACCENT_COLOR"
     ],
     "resources": {
       "media": [

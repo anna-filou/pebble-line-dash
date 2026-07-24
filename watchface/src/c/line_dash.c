@@ -24,7 +24,8 @@
 #define C_HOUR_LEN 30.0f    // long tick length
 #define C_HOUR_SLEN 20.0f   // short tick length
 #define C_HOUR_W 8.0f       // tick width
-#define C_HAND_W 6.0f       // hand width
+#define C_HAND_W 6.0f       // needle hand width
+#define C_HAND_FULL_W 8.0f  // full-length hand width (reads thinner on e-paper, so heavier)
 #define C_HOUR_RAD 4.0f     // dot radius
 #define C_NUM_SIZE 22.0f    // minute circle radius
 
@@ -57,12 +58,14 @@
 
 // --- Settings ---
 #define PERSIST_KEY_HAND_FULL 1
+#define PERSIST_KEY_ACCENT 2
 
 static Window *s_window;
 static Layer *s_dial_layer;
 static GFont s_hour_font, s_min_font;
 
 static bool s_hand_full;    // true = hand across the whole dial, false = needle tip
+static GColor s_accent;     // hand and minute circle color
 
 static int16_t s_w, s_h;
 static float s_scale;
@@ -149,11 +152,12 @@ static void prv_draw_hour(GContext *ctx, int raw) {
  */
 static void prv_draw_minute_circle(GContext *ctx) {
   GPoint mc = prv_rot(0, -R_MINC, s_angle);
+  // Ring thickness stays at the needle weight regardless of hand style
   float half_hand = C_HAND_W / 2;
   uint16_t r_out = (uint16_t)((C_NUM_SIZE + half_hand) * s_scale + 0.5f);
   uint16_t r_in = (uint16_t)((C_NUM_SIZE - half_hand) * s_scale + 0.5f);
 
-  graphics_context_set_fill_color(ctx, GColorRed);
+  graphics_context_set_fill_color(ctx, s_accent);
   graphics_fill_circle(ctx, mc, r_out);
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_circle(ctx, mc, r_in);
@@ -179,7 +183,7 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
 
   // Hand on top of the scale
   if (s_hand_full) {
-    graphics_context_set_fill_color(ctx, GColorRed);
+    graphics_context_set_fill_color(ctx, s_accent);
     gpath_rotate_to(s_hand_path, DEG_TO_TRIGANGLE(s_angle));
     gpath_move_to(s_hand_path, GPoint(s_w / 2, s_h / 2));
     gpath_draw_filled(ctx, s_hand_path);
@@ -188,7 +192,7 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
     // the ticks; endpoint inset by the cap radius so the visual tip lands on
     // R_HAND_TIP. No rounding up on the width: the round cap already makes
     // the stroke look heavier than the sharp polygon of the same width.
-    graphics_context_set_stroke_color(ctx, GColorRed);
+    graphics_context_set_stroke_color(ctx, s_accent);
     graphics_context_set_stroke_width(ctx, (uint8_t)(C_HAND_W * s_scale));
     graphics_draw_line(ctx, s_rotc,
                        prv_rot(0, -(R_HAND_TIP - C_HAND_W / 2), s_angle));
@@ -206,7 +210,7 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
 
 static void prv_build_hand_path(void) {
   // Full-height bar through the screen center
-  float hhw = C_HAND_W / 2 * s_scale;
+  float hhw = C_HAND_FULL_W / 2 * s_scale;
   float hl = REF_H * s_scale;
   s_hand_points[0] = GPoint((int16_t)-hhw, (int16_t)-hl);
   s_hand_points[1] = GPoint((int16_t)hhw, (int16_t)-hl);
@@ -223,9 +227,16 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   if (t) {
     s_hand_full = t->value->int32 != 0;
     persist_write_bool(PERSIST_KEY_HAND_FULL, s_hand_full);
-    if (s_dial_layer) {
-      layer_mark_dirty(s_dial_layer);
-    }
+  }
+
+  t = dict_find(iter, MESSAGE_KEY_ACCENT_COLOR);
+  if (t) {
+    persist_write_int(PERSIST_KEY_ACCENT, t->value->int32);
+    s_accent = GColorFromHEX(t->value->int32);
+  }
+
+  if (s_dial_layer) {
+    layer_mark_dirty(s_dial_layer);
   }
 }
 
@@ -256,6 +267,8 @@ static void prv_window_unload(Window *window) {
 
 static void prv_init(void) {
   s_hand_full = persist_read_bool(PERSIST_KEY_HAND_FULL);
+  s_accent = persist_exists(PERSIST_KEY_ACCENT)
+      ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 
   app_message_register_inbox_received(prv_inbox_received);
   app_message_open(128, 32);
