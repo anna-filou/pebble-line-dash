@@ -12,6 +12,13 @@ module.exports = [
       },
       {
         "type": "toggle",
+        "messageKey": "SHOW_MINUTE",
+        "label": "Minute circle",
+        "description": "Show the digital minute in the circle riding on the hand.",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
         "messageKey": "HAND_STYLE",
         "label": "Full-length hand",
         "description": "On: the hand runs across the whole dial. Off: it ends in a fine needle tip past the hour marks.",

@@ -13,6 +13,7 @@ pebble install --emulator emery   # or: gabbro
 
 Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
 
+- **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Full-length hand** — on: the hand runs across the whole dial; off (default): it ends in a fine needle tip past the hour marks.
 - **Accent color** — color of the hand and the minute circle (default red).
 

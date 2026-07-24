@@ -80,6 +80,7 @@
 // --- Settings ---
 #define PERSIST_KEY_HAND_FULL 1
 #define PERSIST_KEY_ACCENT 2
+#define PERSIST_KEY_SHOW_MINUTE 3
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
@@ -89,6 +90,7 @@ static enum { PILL_HIDDEN, PILL_IN, PILL_SHOWN, PILL_OUT } s_pill_state;
 static AppTimer *s_pill_timer;
 
 static bool s_hand_full;    // true = hand across the whole dial, false = needle tip
+static bool s_show_minute;  // draw the minute circle at all
 static GColor s_accent;     // hand and minute circle color
 
 static int16_t s_w, s_h;
@@ -286,7 +288,7 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
 
   // The minute circle pauses while the pill is up — a half-covered ring
   // peeking out behind the pill looks accidental
-  if (s_pill_state == PILL_HIDDEN) {
+  if (s_show_minute && s_pill_state == PILL_HIDDEN) {
     prv_draw_minute_circle(ctx);
   }
 }
@@ -377,6 +379,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_bool(PERSIST_KEY_HAND_FULL, s_hand_full);
   }
 
+  t = dict_find(iter, MESSAGE_KEY_SHOW_MINUTE);
+  if (t) {
+    s_show_minute = t->value->int32 != 0;
+    persist_write_bool(PERSIST_KEY_SHOW_MINUTE, s_show_minute);
+  }
+
   t = dict_find(iter, MESSAGE_KEY_ACCENT_COLOR);
   if (t) {
     persist_write_int(PERSIST_KEY_ACCENT, t->value->int32);
@@ -427,6 +435,8 @@ static void prv_window_unload(Window *window) {
 static void prv_init(void) {
   setlocale(LC_ALL, "");  // localized strftime for the date pill
   s_hand_full = persist_read_bool(PERSIST_KEY_HAND_FULL);
+  s_show_minute = persist_exists(PERSIST_KEY_SHOW_MINUTE)
+      ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 
