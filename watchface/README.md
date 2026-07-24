@@ -20,9 +20,10 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   turns into a battery gauge: same shell, the level sweeps in from the left,
   green above 50 %, yellow above 20 %, red below, with a bolt while charging
   (default on). The gauge also comes up on its own on the charger and stays up
-  for as long as the cable is in — a shake flips to the date and falls back to
-  the gauge after a few seconds. Unplugging shows the level one last time and
-  then slides out.
+  for as long as the cable is in, tracking the level as it climbs. Watchfaces
+  get no button events, so the shake doubles as the back button there: it
+  walks gauge → date → dial, and the dial stays free until the cable is
+  touched again. Unplugging shows the level one last time and then slides out.
 
 ### Testing the config page in the emulator
 

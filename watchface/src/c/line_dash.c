@@ -101,7 +101,8 @@ static AppTimer *s_pill_timer;
 static bool s_pill_page_batt;
 static float s_fill, s_fill_from, s_fill_to;
 static Animation *s_fill_anim;
-static bool s_was_plugged;  // last known plug state, to spot the transition
+static bool s_was_plugged;      // last known plug state, to spot the transition
+static bool s_charge_dismissed; // gauge shaken away for this charging session
 
 static bool s_hand_full;     // true = hand across the whole dial, false = needle tip
 static bool s_show_minute;   // draw the minute circle at all
@@ -442,14 +443,31 @@ static bool prv_charging(void) {
   return c.is_charging || c.is_plugged;
 }
 
+// True while the gauge is the resting state, i.e. on the charger and not
+// shaken away for this session.
+static bool prv_gauge_resting(void) {
+  return s_pill_battery && !s_charge_dismissed && prv_charging();
+}
+
+static void prv_pill_close(void) {
+  if (s_pill_timer) {
+    app_timer_cancel(s_pill_timer);
+    s_pill_timer = NULL;
+  }
+  if (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN) {
+    s_pill_state = PILL_OUT;
+    prv_pill_slide(false);
+  }
+}
+
 static void prv_pill_timeout(void *data) {
   s_pill_timer = NULL;
   if (s_pill_state != PILL_IN && s_pill_state != PILL_SHOWN) {
     return;
   }
-  // On the charger the gauge is the resting state: the pill stays up and a
-  // shake that flipped to the date falls back to it instead of sliding out.
-  if (s_pill_battery && prv_charging()) {
+  // While the gauge rests the pill stays up: a shake that flipped to the date
+  // falls back to the gauge instead of sliding out.
+  if (prv_gauge_resting()) {
     if (!s_pill_page_batt) {
       prv_pill_flip();
     }
@@ -490,8 +508,20 @@ static void prv_pill_arm_timer(void) {
 }
 
 static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
-  if (!prv_pill_open() && s_pill_battery) {
-    prv_pill_flip();  // pill is already up: second shake swaps the page
+  if (prv_pill_open()) {
+    prv_pill_arm_timer();
+    return;
+  }
+  // Pill is already up. Watchfaces get no button events, so the shake also
+  // has to serve as the back button: on the charger it walks gauge -> date ->
+  // dial, and the dial then stays free until the cable is touched again.
+  if (prv_gauge_resting() && !s_pill_page_batt) {
+    s_charge_dismissed = true;
+    prv_pill_close();
+    return;
+  }
+  if (s_pill_battery) {
+    prv_pill_flip();
   }
   prv_pill_arm_timer();
 }
@@ -512,6 +542,7 @@ static void prv_pill_show_battery(bool keep) {
   } else {
     prv_pill_arm_timer();
   }
+  layer_mark_dirty(s_pill_layer);  // bolt appears / disappears with the cable
 }
 
 // Plugging in or unplugging the charger shows the gauge by itself — the one
@@ -520,9 +551,15 @@ static void prv_pill_show_battery(bool keep) {
 static void prv_battery_handler(BatteryChargeState charge) {
   bool plugged = charge.is_charging || charge.is_plugged;
   if (plugged == s_was_plugged) {
+    // Level-only update: keep a resting gauge current instead of letting it
+    // show the value it happened to come up with.
+    if (s_pill_page_batt && s_pill_state != PILL_HIDDEN) {
+      layer_mark_dirty(s_pill_layer);
+    }
     return;
   }
   s_was_plugged = plugged;
+  s_charge_dismissed = false;  // a cable change starts a fresh session
   if (s_pill_battery) {
     prv_pill_show_battery(plugged);
   }
