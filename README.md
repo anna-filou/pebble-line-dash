@@ -6,6 +6,7 @@ Because Pebble OS separates watchfaces (no touch input) from watchapps, Line Das
 
 - [`watchface/`](watchface/) — the analog Line Dash clock: rotating hour scale, hand with the digital minute in the center circle, date pill on wrist shake, battery gauge on a second shake.
 - `app/` *(planned)* — the gauge dashboards (steps/distance/trip, battery, heart rate on Time 2, timer), navigated with buttons and touch. Reachable from the watchface via Quick Launch.
+- [`store/`](store/) — appstore listing material: screenshots per platform, banner, and the texts for a Rebble submission.
 
 ## Building
 

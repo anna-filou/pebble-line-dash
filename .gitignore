@@ -2,8 +2,8 @@
 build/
 .lock-waf*
 
-# Emulator screenshots (working material)
-screenshots/
+# Emulator screenshots (working material) — store/screenshots/ is versioned
+/screenshots/
 
 # Node
 node_modules/
