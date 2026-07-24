@@ -11,6 +11,14 @@
  * constants are in Bangle.js reference units (176 px screen) and scaled by
  * `s_scale` at runtime. Ticks and dots are centered on the scale circle
  * `C_MARK_MID` and drawn as round-capped strokes (pill shape).
+ *
+ * Overlay: a pill on its own layer slides in from the top on a wrist shake and
+ * leaves again on a timeout, showing the localized date. A second shake morphs
+ * it into a battery gauge — same shell, the level sweeping in from the left.
+ * On the charger that gauge becomes the resting state and stays up; since
+ * watchfaces receive no button events, the shake doubles as the back button
+ * there and walks gauge -> date -> bare dial. The pill state machine
+ * (`s_pill_state`, `s_pill_page_batt`, `s_charge_dismissed`) drives all of it.
  */
 
 #include <pebble.h>
@@ -43,6 +51,7 @@
 #define C_PILL_SMALL_Y 11.0f  // weekday line offset above the center
 #define C_PILL_BIG_Y 13.0f    // date line offset below the center
 #define C_PILL_GAP 4.0f       // dark gap between the border and the battery level
+#define C_PILL_CLEAR 10.0f    // extra travel so the parked pill is fully off-screen
 #define C_BOLT_W 9.0f         // charging bolt, drawn inside the pill on the left
 #define C_BOLT_H 22.0f
 #define C_BOLT_GAP 6.0f       // space between the bolt and the percentage
@@ -147,10 +156,13 @@ static void prv_set_rotc(void) {
 }
 
 // Draws text with its visual center on `center`; dy = measured distance
-// from the drawing box top to the visual glyph center for that font.
+// from the drawing box top to the visual glyph center for that font. The box
+// spans a full screen width either side of the anchor: a fixed width would
+// clip the longest localized weekdays (DONNERSTAG is 222 px in the gabbro
+// pill font), and off-screen parts of the box cost nothing.
 static void prv_draw_text_centered(GContext *ctx, const char *str, GFont font,
                                    GPoint center, int16_t dy) {
-  GRect box = GRect(center.x - 100, center.y - dy, 200, dy * 2 + 10);
+  GRect box = GRect(center.x - s_w, center.y - dy, s_w * 2, dy * 2 + 10);
   graphics_draw_text(ctx, str, font, box, GTextOverflowModeFill,
                      GTextAlignmentCenter, NULL);
 }
@@ -228,6 +240,12 @@ static void prv_upcase(char *s) {
       *c = toupper(*c);
     }
   }
+}
+
+// is_charging drops to false once a plugged-in watch is full, so both flags
+// together are what "on the charger" means.
+static bool prv_is_plugged(BatteryChargeState c) {
+  return c.is_charging || c.is_plugged;
 }
 
 // Traffic-light coding for the battery level. The darker green and red keep
@@ -314,7 +332,7 @@ static void prv_pill_draw(Layer *layer, GContext *ctx) {
     // While charging the bolt and the value are centered as one group, so
     // they never collide however wide the number gets.
     int16_t shift = 0, bolt_x = 0;
-    bool charging = batt.is_charging || batt.is_plugged;
+    bool charging = prv_is_plugged(batt);
     if (charging) {
       GSize sz = graphics_text_layout_get_content_size(
           pct, s_pill_big_font, probe, GTextOverflowModeFill, GTextAlignmentCenter);
@@ -387,12 +405,17 @@ static void prv_pill_anim_stopped(Animation *anim, bool finished, void *context)
   }
 }
 
+// Layer frame that parks the pill just above the top edge, out of sight.
+static GRect prv_pill_off_frame(void) {
+  int16_t clear = (int16_t)((C_PILL_HALF_H + C_PILL_CLEAR) * s_scale);
+  return GRect(0, -(s_h / 2 + clear), s_w, s_h);
+}
+
 // Slides the pill layer from its current position to on-screen (in) or to
 // just above the top edge (out), notification style.
 static void prv_pill_slide(bool in) {
   GRect on = GRect(0, 0, s_w, s_h);
-  GRect off = GRect(0, -(s_h / 2 + (int16_t)((C_PILL_HALF_H + 10) * s_scale)),
-                    s_w, s_h);
+  GRect off = prv_pill_off_frame();
   PropertyAnimation *pa =
       property_animation_create_layer_frame(s_pill_layer, NULL, in ? &on : &off);
   Animation *anim = property_animation_get_animation(pa);
@@ -439,8 +462,7 @@ static void prv_pill_flip(void) {
 }
 
 static bool prv_charging(void) {
-  BatteryChargeState c = battery_state_service_peek();
-  return c.is_charging || c.is_plugged;
+  return prv_is_plugged(battery_state_service_peek());
 }
 
 // True while the gauge is the resting state, i.e. on the charger and not
@@ -449,11 +471,15 @@ static bool prv_gauge_resting(void) {
   return s_pill_battery && !s_charge_dismissed && prv_charging();
 }
 
-static void prv_pill_close(void) {
+static void prv_pill_cancel_timer(void) {
   if (s_pill_timer) {
     app_timer_cancel(s_pill_timer);
     s_pill_timer = NULL;
   }
+}
+
+static void prv_pill_close(void) {
+  prv_pill_cancel_timer();
   if (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN) {
     s_pill_state = PILL_OUT;
     prv_pill_slide(false);
@@ -462,19 +488,15 @@ static void prv_pill_close(void) {
 
 static void prv_pill_timeout(void *data) {
   s_pill_timer = NULL;
-  if (s_pill_state != PILL_IN && s_pill_state != PILL_SHOWN) {
-    return;
-  }
   // While the gauge rests the pill stays up: a shake that flipped to the date
   // falls back to the gauge instead of sliding out.
-  if (prv_gauge_resting()) {
+  if (prv_gauge_resting() && (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN)) {
     if (!s_pill_page_batt) {
       prv_pill_flip();
     }
     return;
   }
-  s_pill_state = PILL_OUT;
-  prv_pill_slide(false);
+  prv_pill_close();
 }
 
 // Slides the pill in on the date page. No-op if it is already up.
@@ -485,9 +507,7 @@ static bool prv_pill_open(void) {
   animation_unschedule_all();
   if (s_pill_state == PILL_HIDDEN) {
     // Park the layer above the screen so the slide starts off-screen
-    layer_set_frame(s_pill_layer,
-                    GRect(0, -(s_h / 2 + (int16_t)((C_PILL_HALF_H + 10) * s_scale)),
-                          s_w, s_h));
+    layer_set_frame(s_pill_layer, prv_pill_off_frame());
     layer_set_hidden(s_pill_layer, false);
     layer_mark_dirty(s_dial_layer);  // pause the minute circle right away
   }
@@ -535,10 +555,7 @@ static void prv_pill_show_battery(bool keep) {
     prv_pill_flip();
   }
   if (keep) {
-    if (s_pill_timer) {
-      app_timer_cancel(s_pill_timer);
-      s_pill_timer = NULL;
-    }
+    prv_pill_cancel_timer();
   } else {
     prv_pill_arm_timer();
   }
@@ -549,7 +566,7 @@ static void prv_pill_show_battery(bool keep) {
 // moment the level matters without being asked for. The service also fires on
 // every level change, so only the plug state is acted on.
 static void prv_battery_handler(BatteryChargeState charge) {
-  bool plugged = charge.is_charging || charge.is_plugged;
+  bool plugged = prv_is_plugged(charge);
   if (plugged == s_was_plugged) {
     // Level-only update: keep a resting gauge current instead of letting it
     // show the value it happened to come up with.
