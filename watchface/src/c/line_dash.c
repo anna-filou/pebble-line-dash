@@ -29,7 +29,16 @@
 #define MEASURE 0     // 1 = draw only the minute circle, for centering measurements
 
 // --- Design constants (Bangle.js 176 px reference) ---
+// The reference height the constants are expressed in; s_scale maps it onto
+// the short display edge. gabbro uses a larger reference so its 260 px render
+// at the same scale as emery (260/229 = 200/176) instead of 30 % larger —
+// same stroke weights on both, and the bigger display shows more of the dial
+// rather than a magnified crop of it.
+#if PBL_DISPLAY_WIDTH == 260
+#define REF_H 229.0f
+#else
 #define REF_H 176.0f
+#endif
 #define C_RADIUS 180.0f     // offset of the scale rotation center
 #define C_HOUR_LEN 30.0f    // long tick length
 #define C_HOUR_SLEN 20.0f   // short tick length
@@ -69,17 +78,7 @@
 // Bitham has no cut small enough for the minute-to-hour ratio (~0.7).
 // DY places the visual glyph center on the anchor (measured in the emulator);
 // DX compensates the colon: advance-width centering puts the ink ~2 px left.
-#if PBL_DISPLAY_WIDTH == 260
-#define HOUR_FONT_KEY FONT_KEY_BITHAM_42_MEDIUM_NUMBERS
-#define HOUR_FONT_DY 26
-#define MIN_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_32
-#define MIN_FONT_DY 21
-#define MIN_FONT_DX 1
-#define PILL_SMALL_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
-#define PILL_SMALL_DY 19
-#define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P40
-#define PILL_BIG_DY 26
-#else
+// Both platforms now render at the same scale, so they share one set of cuts.
 #define HOUR_FONT_KEY FONT_KEY_BITHAM_34_MEDIUM_NUMBERS
 #define HOUR_FONT_DY 22
 #define MIN_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_25
@@ -89,7 +88,6 @@
 #define PILL_SMALL_DY 15
 #define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
 #define PILL_BIG_DY 19
-#endif
 
 // --- Settings ---
 #define PERSIST_KEY_HAND_FULL 1
@@ -617,29 +615,41 @@ static void prv_build_bolt_path(void) {
   s_bolt_path = gpath_create(&bolt_info);
 }
 
+// A tuple carries however many bytes the sender packed into it, so read it by
+// its length; value->int32 on a narrower tuple would read past its end.
+static int32_t prv_tuple_int(const Tuple *t) {
+  switch (t->length) {
+    case 0:  return 0;
+    case 1:  return t->value->int8;
+    case 2:  return t->value->int16;
+    default: return t->value->int32;
+  }
+}
+
 static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   Tuple *t = dict_find(iter, MESSAGE_KEY_HAND_STYLE);
   if (t) {
-    s_hand_full = t->value->int32 != 0;
+    s_hand_full = prv_tuple_int(t) != 0;
     persist_write_bool(PERSIST_KEY_HAND_FULL, s_hand_full);
   }
 
   t = dict_find(iter, MESSAGE_KEY_SHOW_MINUTE);
   if (t) {
-    s_show_minute = t->value->int32 != 0;
+    s_show_minute = prv_tuple_int(t) != 0;
     persist_write_bool(PERSIST_KEY_SHOW_MINUTE, s_show_minute);
   }
 
   t = dict_find(iter, MESSAGE_KEY_PILL_BATTERY);
   if (t) {
-    s_pill_battery = t->value->int32 != 0;
+    s_pill_battery = prv_tuple_int(t) != 0;
     persist_write_bool(PERSIST_KEY_PILL_BATTERY, s_pill_battery);
   }
 
   t = dict_find(iter, MESSAGE_KEY_ACCENT_COLOR);
   if (t) {
-    persist_write_int(PERSIST_KEY_ACCENT, t->value->int32);
-    s_accent = GColorFromHEX(t->value->int32);
+    int32_t hex = prv_tuple_int(t);
+    persist_write_int(PERSIST_KEY_ACCENT, hex);
+    s_accent = GColorFromHEX(hex);
   }
 
   if (s_dial_layer) {

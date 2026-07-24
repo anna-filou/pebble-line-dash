@@ -1,7 +1,7 @@
 {
   "name": "line_dash",
   "author": "pagnotta",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "keywords": [
     "pebble-watchface"
   ],
@@ -32,15 +32,7 @@
           "file": "fonts/Montserrat-SemiBold.ttf",
           "characterRegex": "[0-9:]",
           "targetPlatforms": [
-            "emery"
-          ]
-        },
-        {
-          "type": "font",
-          "name": "FONT_MONTSERRAT_32",
-          "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9:]",
-          "targetPlatforms": [
+            "emery",
             "gabbro"
           ]
         },
@@ -50,7 +42,8 @@
           "file": "fonts/Montserrat-SemiBold.ttf",
           "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
-            "emery"
+            "emery",
+            "gabbro"
           ]
         },
         {
@@ -60,15 +53,6 @@
           "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
             "emery",
-            "gabbro"
-          ]
-        },
-        {
-          "type": "font",
-          "name": "FONT_MONTSERRAT_P40",
-          "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
-          "targetPlatforms": [
             "gabbro"
           ]
         }
