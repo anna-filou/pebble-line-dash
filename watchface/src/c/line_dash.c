@@ -14,6 +14,8 @@
  */
 
 #include <pebble.h>
+#include <ctype.h>
+#include <locale.h>
 #include "message_keys.auto.h"
 
 #define MEASURE 0     // 1 = draw only the minute circle, for centering measurements
@@ -28,6 +30,17 @@
 #define C_HAND_FULL_W 8.0f  // full-length hand width (reads thinner on e-paper, so heavier)
 #define C_HOUR_RAD 4.0f     // dot radius
 #define C_NUM_SIZE 22.0f    // minute circle radius
+
+// Date pill overlay (wrist shake), port of drawOverlayPill()/drawDateOverlay().
+// Slides in from the top like a system notification and back out on timeout.
+#define PILL_TIMEOUT_MS 5000
+#define PILL_SLIDE_MS 300
+#define C_PILL_HALF_H 29.0f   // pill half height
+#define C_PILL_PAD 14.0f      // horizontal padding beyond the widest text line
+#define C_PILL_BORDER 4.0f    // border thickness
+#define C_PILL_R 10.0f        // corner radius
+#define C_PILL_SMALL_Y 11.0f  // weekday line offset above the center
+#define C_PILL_BIG_Y 13.0f    // date line offset below the center
 
 // Element radii relative to C_RADIUS: the offsets fix each element's position
 // on screen, so C_RADIUS alone controls the curvature (field of view) of the
@@ -48,12 +61,20 @@
 #define MIN_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_32
 #define MIN_FONT_DY 21
 #define MIN_FONT_DX 1
+#define PILL_SMALL_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
+#define PILL_SMALL_DY 19
+#define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P40
+#define PILL_BIG_DY 26
 #else
 #define HOUR_FONT_KEY FONT_KEY_BITHAM_34_MEDIUM_NUMBERS
 #define HOUR_FONT_DY 22
 #define MIN_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_25
 #define MIN_FONT_DY 16
 #define MIN_FONT_DX 1
+#define PILL_SMALL_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P24
+#define PILL_SMALL_DY 15
+#define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
+#define PILL_BIG_DY 19
 #endif
 
 // --- Settings ---
@@ -61,8 +82,11 @@
 #define PERSIST_KEY_ACCENT 2
 
 static Window *s_window;
-static Layer *s_dial_layer;
-static GFont s_hour_font, s_min_font;
+static Layer *s_dial_layer, *s_pill_layer;
+static GFont s_hour_font, s_min_font, s_pill_small_font, s_pill_big_font;
+
+static enum { PILL_HIDDEN, PILL_IN, PILL_SHOWN, PILL_OUT } s_pill_state;
+static AppTimer *s_pill_timer;
 
 static bool s_hand_full;    // true = hand across the whole dial, false = needle tip
 static GColor s_accent;     // hand and minute circle color
@@ -104,7 +128,7 @@ static void prv_set_rotc(void) {
 // from the drawing box top to the visual glyph center for that font.
 static void prv_draw_text_centered(GContext *ctx, const char *str, GFont font,
                                    GPoint center, int16_t dy) {
-  GRect box = GRect(center.x - 60, center.y - dy, 120, dy * 2 + 10);
+  GRect box = GRect(center.x - 100, center.y - dy, 200, dy * 2 + 10);
   graphics_draw_text(ctx, str, font, box, GTextOverflowModeFill,
                      GTextAlignmentCenter, NULL);
 }
@@ -171,6 +195,67 @@ static void prv_draw_minute_circle(GContext *ctx) {
   prv_draw_text_centered(ctx, buf, s_min_font, tc, MIN_FONT_DY);
 }
 
+// Uppercases in place, including UTF-8 Latin-1-supplement letters (ä→Ä …),
+// which localized strftime output contains and ASCII toupper() misses.
+static void prv_upcase(char *s) {
+  for (unsigned char *c = (unsigned char *)s; *c; c++) {
+    if (*c == 0xC3 && c[1] >= 0xA0 && c[1] <= 0xBE && c[1] != 0xB7) {
+      c[1] -= 0x20;
+      c++;
+    } else {
+      *c = toupper(*c);
+    }
+  }
+}
+
+/**
+ * Draws the temporary date overlay: a centered pill with an accent border,
+ * the full weekday on top and day + month below, following the watch
+ * language. Lives on its own layer so it can slide in and out.
+ */
+static void prv_pill_draw(Layer *layer, GContext *ctx) {
+  graphics_context_set_antialiased(ctx, true);
+  time_t t = time(NULL);
+  struct tm *lt = localtime(&t);
+  char wday[24], date[16];
+  strftime(wday, sizeof(wday), "%A", lt);
+  strftime(date, sizeof(date), "%d %b", lt);
+  prv_upcase(wday);
+  prv_upcase(date);
+
+  GRect probe = GRect(0, 0, s_w, 60);
+  GSize small_sz = graphics_text_layout_get_content_size(
+      wday, s_pill_small_font, probe, GTextOverflowModeFill, GTextAlignmentCenter);
+  GSize big_sz = graphics_text_layout_get_content_size(
+      date, s_pill_big_font, probe, GTextOverflowModeFill, GTextAlignmentCenter);
+
+  GPoint c = GPoint(s_w / 2, s_h / 2);
+  int16_t half_w = (small_sz.w > big_sz.w ? small_sz.w : big_sz.w) / 2
+                   + (int16_t)(C_PILL_PAD * s_scale);
+  if (half_w > s_w / 2 - 2) {
+    half_w = s_w / 2 - 2;  // very long localized weekdays: cap at the screen
+  }
+  int16_t half_h = (int16_t)(C_PILL_HALF_H * s_scale);
+  uint16_t radius = (uint16_t)(C_PILL_R * s_scale);
+  uint16_t border = (uint16_t)(C_PILL_BORDER * s_scale + 0.5f);
+
+  graphics_context_set_fill_color(ctx, s_accent);
+  graphics_fill_rect(ctx, GRect(c.x - half_w, c.y - half_h, half_w * 2, half_h * 2),
+                     radius, GCornersAll);
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(c.x - half_w + border, c.y - half_h + border,
+                                (half_w - border) * 2, (half_h - border) * 2),
+                     radius > border ? radius - border : 2, GCornersAll);
+
+  graphics_context_set_text_color(ctx, GColorWhite);
+  prv_draw_text_centered(ctx, wday, s_pill_small_font,
+                         GPoint(c.x, c.y - (int16_t)(C_PILL_SMALL_Y * s_scale)),
+                         PILL_SMALL_DY);
+  prv_draw_text_centered(ctx, date, s_pill_big_font,
+                         GPoint(c.x, c.y + (int16_t)(C_PILL_BIG_Y * s_scale)),
+                         PILL_BIG_DY);
+}
+
 static void prv_dial_draw(Layer *layer, GContext *ctx) {
   graphics_context_set_antialiased(ctx, true);
 
@@ -199,7 +284,70 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
   }
 #endif
 
-  prv_draw_minute_circle(ctx);
+  // The minute circle pauses while the pill is up — a half-covered ring
+  // peeking out behind the pill looks accidental
+  if (s_pill_state == PILL_HIDDEN) {
+    prv_draw_minute_circle(ctx);
+  }
+}
+
+static void prv_pill_anim_stopped(Animation *anim, bool finished, void *context) {
+  if (!finished) {
+    return;  // interrupted by a new slide, its handler takes over
+  }
+  if (s_pill_state == PILL_IN) {
+    s_pill_state = PILL_SHOWN;
+  } else if (s_pill_state == PILL_OUT) {
+    s_pill_state = PILL_HIDDEN;
+    layer_set_hidden(s_pill_layer, true);
+    layer_mark_dirty(s_dial_layer);
+  }
+}
+
+// Slides the pill layer from its current position to on-screen (in) or to
+// just above the top edge (out), notification style.
+static void prv_pill_slide(bool in) {
+  GRect on = GRect(0, 0, s_w, s_h);
+  GRect off = GRect(0, -(s_h / 2 + (int16_t)((C_PILL_HALF_H + 10) * s_scale)),
+                    s_w, s_h);
+  PropertyAnimation *pa =
+      property_animation_create_layer_frame(s_pill_layer, NULL, in ? &on : &off);
+  Animation *anim = property_animation_get_animation(pa);
+  animation_set_duration(anim, PILL_SLIDE_MS);
+  animation_set_curve(anim, in ? AnimationCurveEaseOut : AnimationCurveEaseIn);
+  animation_set_handlers(anim, (AnimationHandlers) {
+    .stopped = prv_pill_anim_stopped,
+  }, NULL);
+  animation_schedule(anim);
+}
+
+static void prv_pill_timeout(void *data) {
+  s_pill_timer = NULL;
+  if (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN) {
+    s_pill_state = PILL_OUT;
+    prv_pill_slide(false);
+  }
+}
+
+static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
+  if (s_pill_state == PILL_HIDDEN || s_pill_state == PILL_OUT) {
+    animation_unschedule_all();
+    if (s_pill_state == PILL_HIDDEN) {
+      // Park the layer above the screen so the slide starts off-screen
+      layer_set_frame(s_pill_layer,
+                      GRect(0, -(s_h / 2 + (int16_t)((C_PILL_HALF_H + 10) * s_scale)),
+                            s_w, s_h));
+      layer_set_hidden(s_pill_layer, false);
+      layer_mark_dirty(s_dial_layer);  // pause the minute circle right away
+    }
+    s_pill_state = PILL_IN;
+    prv_pill_slide(true);
+  }
+  if (s_pill_timer) {
+    app_timer_reschedule(s_pill_timer, PILL_TIMEOUT_MS);
+  } else {
+    s_pill_timer = app_timer_register(PILL_TIMEOUT_MS, prv_pill_timeout, NULL);
+  }
 }
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
@@ -250,6 +398,8 @@ static void prv_window_load(Window *window) {
   window_set_background_color(window, GColorBlack);
   s_hour_font = fonts_get_system_font(HOUR_FONT_KEY);
   s_min_font = fonts_load_custom_font(resource_get_handle(MIN_FONT_RES));
+  s_pill_small_font = fonts_load_custom_font(resource_get_handle(PILL_SMALL_FONT_RES));
+  s_pill_big_font = fonts_load_custom_font(resource_get_handle(PILL_BIG_FONT_RES));
   prv_build_hand_path();
   prv_update_time();
   prv_set_rotc();
@@ -257,15 +407,25 @@ static void prv_window_load(Window *window) {
   s_dial_layer = layer_create(bounds);
   layer_set_update_proc(s_dial_layer, prv_dial_draw);
   layer_add_child(root, s_dial_layer);
+
+  s_pill_layer = layer_create(bounds);
+  layer_set_update_proc(s_pill_layer, prv_pill_draw);
+  layer_set_hidden(s_pill_layer, true);
+  layer_add_child(root, s_pill_layer);
 }
 
 static void prv_window_unload(Window *window) {
+  animation_unschedule_all();
+  layer_destroy(s_pill_layer);
   layer_destroy(s_dial_layer);
   fonts_unload_custom_font(s_min_font);
+  fonts_unload_custom_font(s_pill_small_font);
+  fonts_unload_custom_font(s_pill_big_font);
   gpath_destroy(s_hand_path);
 }
 
 static void prv_init(void) {
+  setlocale(LC_ALL, "");  // localized strftime for the date pill
   s_hand_full = persist_read_bool(PERSIST_KEY_HAND_FULL);
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
@@ -280,9 +440,11 @@ static void prv_init(void) {
   });
   window_stack_push(s_window, true);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
+  accel_tap_service_subscribe(prv_tap_handler);
 }
 
 static void prv_deinit(void) {
+  accel_tap_service_unsubscribe();
   tick_timer_service_unsubscribe();
   window_destroy(s_window);
 }

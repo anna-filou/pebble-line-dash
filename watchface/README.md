@@ -1,6 +1,6 @@
 # Line Dash (watchface)
 
-The analog Line Dash clock for Pebble Time 2 (`emery`) and Round 2 (`gabbro`): rotating hour scale, hand with the digital minute in the center circle, date pill on double tap.
+The analog Line Dash clock for Pebble Time 2 (`emery`) and Round 2 (`gabbro`): rotating hour scale, hand with the digital minute in the center circle, date pill on wrist shake.
 
 See the [repository README](../README.md) for the project overview.
 

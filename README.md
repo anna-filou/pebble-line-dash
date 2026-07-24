@@ -4,7 +4,7 @@ A port of the [Line Dash](https://github.com/pagnotta/BangleApps/tree/master/app
 
 Because Pebble OS separates watchfaces (no touch input) from watchapps, Line Dash comes in two parts sharing one design language:
 
-- [`watchface/`](watchface/) — the analog Line Dash clock: rotating hour scale, hand with the digital minute in the center circle, date pill on double tap.
+- [`watchface/`](watchface/) — the analog Line Dash clock: rotating hour scale, hand with the digital minute in the center circle, date pill on wrist shake.
 - `app/` *(planned)* — the gauge dashboards (steps/distance/trip, battery, heart rate on Time 2, timer), navigated with buttons and touch. Reachable from the watchface via Quick Launch.
 
 ## Building
