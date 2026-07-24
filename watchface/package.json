@@ -21,7 +21,8 @@
     "messageKeys": [
       "SHOW_MINUTE",
       "HAND_STYLE",
-      "ACCENT_COLOR"
+      "ACCENT_COLOR",
+      "PILL_BATTERY"
     ],
     "resources": {
       "media": [
@@ -47,7 +48,7 @@
           "type": "font",
           "name": "FONT_MONTSERRAT_P24",
           "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
+          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
             "emery"
           ]
@@ -56,7 +57,7 @@
           "type": "font",
           "name": "FONT_MONTSERRAT_P30",
           "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
+          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
             "emery",
             "gabbro"
@@ -66,7 +67,7 @@
           "type": "font",
           "name": "FONT_MONTSERRAT_P40",
           "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
+          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
             "gabbro"
           ]

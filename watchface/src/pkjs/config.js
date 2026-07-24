@@ -34,6 +34,22 @@ module.exports = [
     ]
   },
   {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Date pill"
+      },
+      {
+        "type": "toggle",
+        "messageKey": "PILL_BATTERY",
+        "label": "Battery on second shake",
+        "description": "Shake again while the date pill is up and it turns into a battery gauge. Also shown by itself while the watch is on the charger.",
+        "defaultValue": true
+      }
+    ]
+  },
+  {
     "type": "submit",
     "defaultValue": "Save"
   }

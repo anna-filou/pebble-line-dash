@@ -35,12 +35,17 @@
 // Slides in from the top like a system notification and back out on timeout.
 #define PILL_TIMEOUT_MS 5000
 #define PILL_SLIDE_MS 300
+#define PILL_FILL_MS 450      // battery level sweeping in / out
 #define C_PILL_HALF_H 29.0f   // pill half height
 #define C_PILL_PAD 14.0f      // horizontal padding beyond the widest text line
 #define C_PILL_BORDER 4.0f    // border thickness
 #define C_PILL_R 10.0f        // corner radius
 #define C_PILL_SMALL_Y 11.0f  // weekday line offset above the center
 #define C_PILL_BIG_Y 13.0f    // date line offset below the center
+#define C_PILL_GAP 4.0f       // dark gap between the border and the battery level
+#define C_BOLT_W 9.0f         // charging bolt, drawn inside the pill on the left
+#define C_BOLT_H 22.0f
+#define C_BOLT_GAP 6.0f       // space between the bolt and the percentage
 
 // Element radii relative to C_RADIUS: the offsets fix each element's position
 // on screen, so C_RADIUS alone controls the curvature (field of view) of the
@@ -81,6 +86,7 @@
 #define PERSIST_KEY_HAND_FULL 1
 #define PERSIST_KEY_ACCENT 2
 #define PERSIST_KEY_SHOW_MINUTE 3
+#define PERSIST_KEY_PILL_BATTERY 4
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
@@ -89,9 +95,18 @@ static GFont s_hour_font, s_min_font, s_pill_small_font, s_pill_big_font;
 static enum { PILL_HIDDEN, PILL_IN, PILL_SHOWN, PILL_OUT } s_pill_state;
 static AppTimer *s_pill_timer;
 
-static bool s_hand_full;    // true = hand across the whole dial, false = needle tip
-static bool s_show_minute;  // draw the minute circle at all
-static GColor s_accent;     // hand and minute circle color
+// Second shake turns the pill into a battery gauge: the shell keeps its size
+// and the level sweeps in from the left, so the pill morphs instead of being
+// replaced. s_fill is the animated 0..1 fraction of the level actually drawn.
+static bool s_pill_page_batt;
+static float s_fill, s_fill_from, s_fill_to;
+static Animation *s_fill_anim;
+static bool s_was_plugged;  // last known plug state, to spot the transition
+
+static bool s_hand_full;     // true = hand across the whole dial, false = needle tip
+static bool s_show_minute;   // draw the minute circle at all
+static bool s_pill_battery;  // enable the battery page
+static GColor s_accent;      // hand and minute circle color
 
 static int16_t s_w, s_h;
 static float s_scale;
@@ -101,6 +116,10 @@ static GPoint s_rotc;       // scale rotation center for the current angle
 // Full-length hand polygon in scaled screen units, rotated via GPath
 static GPoint s_hand_points[4];
 static GPath *s_hand_path;
+
+// Charging bolt polygon, likewise in scaled screen units
+static GPoint s_bolt_points[6];
+static GPath *s_bolt_path;
 
 static void prv_update_time(void) {
   time_t t = time(NULL);
@@ -210,10 +229,26 @@ static void prv_upcase(char *s) {
   }
 }
 
+// Traffic-light coding for the battery level. The darker green and red keep
+// the white percentage readable on top of the fill.
+static GColor prv_batt_color(int pct) {
+  if (pct <= 20) {
+    return GColorDarkCandyAppleRed;
+  }
+  if (pct <= 50) {
+    return GColorChromeYellow;  // GColorOrange reads as another red next to the accent
+  }
+  return GColorIslamicGreen;
+}
+
 /**
  * Draws the temporary date overlay: a centered pill with an accent border,
  * the full weekday on top and day + month below, following the watch
  * language. Lives on its own layer so it can slide in and out.
+ *
+ * On the battery page the same shell is reused — width included, so it stays
+ * put across the flip — and the inside becomes a gauge: the level fills from
+ * the left, the percentage sits centered on top of it.
  */
 static void prv_pill_draw(Layer *layer, GContext *ctx) {
   graphics_context_set_antialiased(ctx, true);
@@ -244,18 +279,63 @@ static void prv_pill_draw(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, s_accent);
   graphics_fill_rect(ctx, GRect(c.x - half_w, c.y - half_h, half_w * 2, half_h * 2),
                      radius, GCornersAll);
+  GRect inner = GRect(c.x - half_w + border, c.y - half_h + border,
+                      (half_w - border) * 2, (half_h - border) * 2);
+  uint16_t inner_r = radius > border ? radius - border : 2;
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, GRect(c.x - half_w + border, c.y - half_h + border,
-                                (half_w - border) * 2, (half_h - border) * 2),
-                     radius > border ? radius - border : 2, GCornersAll);
+  graphics_fill_rect(ctx, inner, inner_r, GCornersAll);
+
+  // Battery level, swept in from the left. It sits inside a dark gap so a low
+  // level never merges with the border. Drawn whenever the morph has any
+  // progress, so it also runs under the date on the way back out.
+  BatteryChargeState batt = battery_state_service_peek();
+  if (s_fill > 0.0f) {
+    int16_t gap = (int16_t)(C_PILL_GAP * s_scale + 0.5f);
+    GRect track = GRect(inner.origin.x + gap, inner.origin.y + gap,
+                        inner.size.w - 2 * gap, inner.size.h - 2 * gap);
+    uint16_t track_r = inner_r > (uint16_t)gap ? inner_r - gap : 2;
+    int16_t fill_w = (int16_t)(track.size.w * (batt.charge_percent / 100.0f) * s_fill + 0.5f);
+    if (fill_w > 0) {
+      uint16_t r = track_r;
+      if (fill_w < (int16_t)(2 * r)) {
+        r = fill_w / 2;  // narrow slivers: shrink the radius instead of clipping
+      }
+      graphics_context_set_fill_color(ctx, prv_batt_color(batt.charge_percent));
+      graphics_fill_rect(ctx, GRect(track.origin.x, track.origin.y, fill_w, track.size.h),
+                         r, fill_w >= track.size.w ? GCornersAll : GCornersLeft);
+    }
+  }
 
   graphics_context_set_text_color(ctx, GColorWhite);
-  prv_draw_text_centered(ctx, wday, s_pill_small_font,
-                         GPoint(c.x, c.y - (int16_t)(C_PILL_SMALL_Y * s_scale)),
-                         PILL_SMALL_DY);
-  prv_draw_text_centered(ctx, date, s_pill_big_font,
-                         GPoint(c.x, c.y + (int16_t)(C_PILL_BIG_Y * s_scale)),
-                         PILL_BIG_DY);
+  if (s_pill_page_batt) {
+    char pct[8];
+    snprintf(pct, sizeof(pct), "%d%%", batt.charge_percent);
+    // While charging the bolt and the value are centered as one group, so
+    // they never collide however wide the number gets.
+    int16_t shift = 0, bolt_x = 0;
+    bool charging = batt.is_charging || batt.is_plugged;
+    if (charging) {
+      GSize sz = graphics_text_layout_get_content_size(
+          pct, s_pill_big_font, probe, GTextOverflowModeFill, GTextAlignmentCenter);
+      int16_t group = (int16_t)((C_BOLT_W + C_BOLT_GAP) * s_scale);
+      shift = group / 2;
+      bolt_x = c.x - sz.w / 2 - shift;
+    }
+    prv_draw_text_centered(ctx, pct, s_pill_big_font, GPoint(c.x + shift, c.y),
+                           PILL_BIG_DY);
+    if (charging) {
+      graphics_context_set_fill_color(ctx, GColorWhite);
+      gpath_move_to(s_bolt_path, GPoint(bolt_x, c.y));
+      gpath_draw_filled(ctx, s_bolt_path);
+    }
+  } else {
+    prv_draw_text_centered(ctx, wday, s_pill_small_font,
+                           GPoint(c.x, c.y - (int16_t)(C_PILL_SMALL_Y * s_scale)),
+                           PILL_SMALL_DY);
+    prv_draw_text_centered(ctx, date, s_pill_big_font,
+                           GPoint(c.x, c.y + (int16_t)(C_PILL_BIG_Y * s_scale)),
+                           PILL_BIG_DY);
+  }
 }
 
 static void prv_dial_draw(Layer *layer, GContext *ctx) {
@@ -323,32 +403,128 @@ static void prv_pill_slide(bool in) {
   animation_schedule(anim);
 }
 
-static void prv_pill_timeout(void *data) {
-  s_pill_timer = NULL;
-  if (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN) {
-    s_pill_state = PILL_OUT;
-    prv_pill_slide(false);
-  }
+static void prv_fill_update(Animation *anim, const AnimationProgress progress) {
+  float p = (float)progress / ANIMATION_NORMALIZED_MAX;
+  p = p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
+  s_fill = s_fill_from + (s_fill_to - s_fill_from) * p;
+  layer_mark_dirty(s_pill_layer);
 }
 
-static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
-  if (s_pill_state == PILL_HIDDEN || s_pill_state == PILL_OUT) {
-    animation_unschedule_all();
-    if (s_pill_state == PILL_HIDDEN) {
-      // Park the layer above the screen so the slide starts off-screen
-      layer_set_frame(s_pill_layer,
-                      GRect(0, -(s_h / 2 + (int16_t)((C_PILL_HALF_H + 10) * s_scale)),
-                            s_w, s_h));
-      layer_set_hidden(s_pill_layer, false);
-      layer_mark_dirty(s_dial_layer);  // pause the minute circle right away
-    }
-    s_pill_state = PILL_IN;
-    prv_pill_slide(true);
+static void prv_fill_stopped(Animation *anim, bool finished, void *context) {
+  s_fill_anim = NULL;  // Pebble auto-destroys the animation here
+}
+
+// Flips the pill between the date and the battery gauge. The level animates
+// from wherever it currently stands, so a quick double shake doesn't jump.
+static void prv_pill_flip(void) {
+  if (s_fill_anim) {
+    animation_unschedule(s_fill_anim);
+    s_fill_anim = NULL;
   }
+  s_pill_page_batt = !s_pill_page_batt;
+  s_fill_from = s_fill;
+  s_fill_to = s_pill_page_batt ? 1.0f : 0.0f;
+
+  static const AnimationImplementation impl = { .update = prv_fill_update };
+  s_fill_anim = animation_create();
+  animation_set_implementation(s_fill_anim, &impl);
+  animation_set_duration(s_fill_anim, PILL_FILL_MS);
+  animation_set_curve(s_fill_anim, AnimationCurveEaseInOut);
+  animation_set_handlers(s_fill_anim, (AnimationHandlers) {
+    .stopped = prv_fill_stopped,
+  }, NULL);
+  animation_schedule(s_fill_anim);
+  layer_mark_dirty(s_pill_layer);  // the text swaps right away
+}
+
+static bool prv_charging(void) {
+  BatteryChargeState c = battery_state_service_peek();
+  return c.is_charging || c.is_plugged;
+}
+
+static void prv_pill_timeout(void *data) {
+  s_pill_timer = NULL;
+  if (s_pill_state != PILL_IN && s_pill_state != PILL_SHOWN) {
+    return;
+  }
+  // On the charger the gauge is the resting state: the pill stays up and a
+  // shake that flipped to the date falls back to it instead of sliding out.
+  if (s_pill_battery && prv_charging()) {
+    if (!s_pill_page_batt) {
+      prv_pill_flip();
+    }
+    return;
+  }
+  s_pill_state = PILL_OUT;
+  prv_pill_slide(false);
+}
+
+// Slides the pill in on the date page. No-op if it is already up.
+static bool prv_pill_open(void) {
+  if (s_pill_state != PILL_HIDDEN && s_pill_state != PILL_OUT) {
+    return false;
+  }
+  animation_unschedule_all();
+  if (s_pill_state == PILL_HIDDEN) {
+    // Park the layer above the screen so the slide starts off-screen
+    layer_set_frame(s_pill_layer,
+                    GRect(0, -(s_h / 2 + (int16_t)((C_PILL_HALF_H + 10) * s_scale)),
+                          s_w, s_h));
+    layer_set_hidden(s_pill_layer, false);
+    layer_mark_dirty(s_dial_layer);  // pause the minute circle right away
+  }
+  s_pill_page_batt = false;  // a fresh pill always opens on the date
+  s_fill = 0.0f;
+  s_fill_anim = NULL;        // cleared by the unschedule_all above
+  s_pill_state = PILL_IN;
+  prv_pill_slide(true);
+  return true;
+}
+
+static void prv_pill_arm_timer(void) {
   if (s_pill_timer) {
     app_timer_reschedule(s_pill_timer, PILL_TIMEOUT_MS);
   } else {
     s_pill_timer = app_timer_register(PILL_TIMEOUT_MS, prv_pill_timeout, NULL);
+  }
+}
+
+static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
+  if (!prv_pill_open() && s_pill_battery) {
+    prv_pill_flip();  // pill is already up: second shake swaps the page
+  }
+  prv_pill_arm_timer();
+}
+
+// Brings the gauge up on the battery page. While plugged in it stays up with
+// no timer, so the level is on screen for as long as the watch is charging;
+// unplugged it is a normal timed peek at the level just reached.
+static void prv_pill_show_battery(bool keep) {
+  prv_pill_open();
+  if (!s_pill_page_batt) {
+    prv_pill_flip();
+  }
+  if (keep) {
+    if (s_pill_timer) {
+      app_timer_cancel(s_pill_timer);
+      s_pill_timer = NULL;
+    }
+  } else {
+    prv_pill_arm_timer();
+  }
+}
+
+// Plugging in or unplugging the charger shows the gauge by itself — the one
+// moment the level matters without being asked for. The service also fires on
+// every level change, so only the plug state is acted on.
+static void prv_battery_handler(BatteryChargeState charge) {
+  bool plugged = charge.is_charging || charge.is_plugged;
+  if (plugged == s_was_plugged) {
+    return;
+  }
+  s_was_plugged = plugged;
+  if (s_pill_battery) {
+    prv_pill_show_battery(plugged);
   }
 }
 
@@ -372,6 +548,21 @@ static void prv_build_hand_path(void) {
   s_hand_path = gpath_create(&hand_info);
 }
 
+// Charging bolt around its own center, so gpath_move_to() places it directly.
+static void prv_build_bolt_path(void) {
+  float w = C_BOLT_W / 2 * s_scale, h = C_BOLT_H / 2 * s_scale;
+  s_bolt_points[0] = GPoint((int16_t)w, (int16_t)-h);
+  s_bolt_points[1] = GPoint((int16_t)-w, (int16_t)(h * 0.15f));
+  s_bolt_points[2] = GPoint((int16_t)(w * 0.1f), (int16_t)(h * 0.15f));
+  s_bolt_points[3] = GPoint((int16_t)-w, (int16_t)h);
+  s_bolt_points[4] = GPoint((int16_t)w, (int16_t)(-h * 0.15f));
+  s_bolt_points[5] = GPoint((int16_t)(-w * 0.1f), (int16_t)(-h * 0.15f));
+
+  static GPathInfo bolt_info = {6, NULL};
+  bolt_info.points = s_bolt_points;
+  s_bolt_path = gpath_create(&bolt_info);
+}
+
 static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   Tuple *t = dict_find(iter, MESSAGE_KEY_HAND_STYLE);
   if (t) {
@@ -383,6 +574,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   if (t) {
     s_show_minute = t->value->int32 != 0;
     persist_write_bool(PERSIST_KEY_SHOW_MINUTE, s_show_minute);
+  }
+
+  t = dict_find(iter, MESSAGE_KEY_PILL_BATTERY);
+  if (t) {
+    s_pill_battery = t->value->int32 != 0;
+    persist_write_bool(PERSIST_KEY_PILL_BATTERY, s_pill_battery);
   }
 
   t = dict_find(iter, MESSAGE_KEY_ACCENT_COLOR);
@@ -409,6 +606,7 @@ static void prv_window_load(Window *window) {
   s_pill_small_font = fonts_load_custom_font(resource_get_handle(PILL_SMALL_FONT_RES));
   s_pill_big_font = fonts_load_custom_font(resource_get_handle(PILL_BIG_FONT_RES));
   prv_build_hand_path();
+  prv_build_bolt_path();
   prv_update_time();
   prv_set_rotc();
 
@@ -420,6 +618,12 @@ static void prv_window_load(Window *window) {
   layer_set_update_proc(s_pill_layer, prv_pill_draw);
   layer_set_hidden(s_pill_layer, true);
   layer_add_child(root, s_pill_layer);
+
+  // Coming back from the firmware charging screen rebuilds the watchface, so
+  // pick the gauge back up if the cable is still in.
+  if (s_pill_battery && prv_charging()) {
+    prv_pill_show_battery(true);
+  }
 }
 
 static void prv_window_unload(Window *window) {
@@ -430,6 +634,7 @@ static void prv_window_unload(Window *window) {
   fonts_unload_custom_font(s_pill_small_font);
   fonts_unload_custom_font(s_pill_big_font);
   gpath_destroy(s_hand_path);
+  gpath_destroy(s_bolt_path);
 }
 
 static void prv_init(void) {
@@ -437,6 +642,8 @@ static void prv_init(void) {
   s_hand_full = persist_read_bool(PERSIST_KEY_HAND_FULL);
   s_show_minute = persist_exists(PERSIST_KEY_SHOW_MINUTE)
       ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
+  s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)
+      ? persist_read_bool(PERSIST_KEY_PILL_BATTERY) : true;
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 
@@ -451,9 +658,13 @@ static void prv_init(void) {
   window_stack_push(s_window, true);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
   accel_tap_service_subscribe(prv_tap_handler);
+  BatteryChargeState batt = battery_state_service_peek();
+  s_was_plugged = batt.is_charging || batt.is_plugged;
+  battery_state_service_subscribe(prv_battery_handler);
 }
 
 static void prv_deinit(void) {
+  battery_state_service_unsubscribe();
   accel_tap_service_unsubscribe();
   tick_timer_service_unsubscribe();
   window_destroy(s_window);

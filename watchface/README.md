@@ -1,6 +1,6 @@
 # Line Dash (watchface)
 
-The analog Line Dash clock for Pebble Time 2 (`emery`) and Round 2 (`gabbro`): rotating hour scale, hand with the digital minute in the center circle, date pill on wrist shake.
+The analog Line Dash clock for Pebble Time 2 (`emery`) and Round 2 (`gabbro`): rotating hour scale, hand with the digital minute in the center circle, date pill on wrist shake, battery gauge on a second shake.
 
 See the [repository README](../README.md) for the project overview.
 
@@ -16,6 +16,13 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Full-length hand** — on: the hand runs across the whole dial; off (default): it ends in a fine needle tip past the hour marks.
 - **Accent color** — color of the hand and the minute circle (default red).
+- **Battery on second shake** — shake again while the date pill is up and it
+  turns into a battery gauge: same shell, the level sweeps in from the left,
+  green above 50 %, yellow above 20 %, red below, with a bolt while charging
+  (default on). The gauge also comes up on its own on the charger and stays up
+  for as long as the cable is in — a shake flips to the date and falls back to
+  the gauge after a few seconds. Unplugging shows the level one last time and
+  then slides out.
 
 ### Testing the config page in the emulator
 
