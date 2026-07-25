@@ -49,6 +49,14 @@
 #define C_HOUR_RAD 4.0f     // dot radius
 #define C_NUM_SIZE 22.0f    // minute circle radius
 
+// Fine tick style: every mark becomes a thin bar and the three lengths alone
+// code the 60 / 30 / 10 minute steps, for a more technical scale. The full
+// hour keeps C_HOUR_LEN, so the numbers and the hand tip stay where they are
+// and only the weight of the scale changes.
+#define C_FINE_W 3.0f          // bar width, all three marks
+#define C_FINE_HALF_LEN 18.0f  // half-hour bar
+#define C_FINE_MIN_LEN 9.0f    // 10-minute bar
+
 // Date pill overlay (wrist shake), port of drawOverlayPill()/drawDateOverlay().
 // Slides in from the top like a system notification and back out on timeout.
 #define PILL_TIMEOUT_MS 5000
@@ -97,6 +105,7 @@
 #define PERSIST_KEY_ACCENT 2
 #define PERSIST_KEY_SHOW_MINUTE 3
 #define PERSIST_KEY_PILL_BATTERY 4
+#define PERSIST_KEY_FINE_TICKS 5
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
@@ -117,6 +126,7 @@ static bool s_charge_dismissed; // gauge shaken away for this charging session
 static bool s_hand_full;     // true = hand across the whole dial, false = needle tip
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_pill_battery;  // enable the battery page
+static bool s_fine_ticks;    // true = thin bars throughout, false = pills and dots
 static GColor s_accent;      // hand and minute circle color
 
 static int16_t s_w, s_h;
@@ -199,33 +209,44 @@ static float prv_num_radius(float deg, float half_w_px) {
   return R_TICK_INNER - C_NUM_GAP - r / s_scale;
 }
 
+// One mark of the scale: a stroke of `len` centered on C_MARK_MID at `deg`.
+// The endpoints are inset by the cap radius, so the visual length of the
+// round-capped stroke comes out as `len` whatever the width.
+static void prv_draw_mark(GContext *ctx, float deg, float len, float width) {
+  graphics_context_set_stroke_width(ctx, (uint8_t)(width * s_scale + 0.5f));
+  float half = len / 2 - width / 2;
+  graphics_draw_line(ctx, prv_rot(0, -(C_MARK_MID - half), deg),
+                          prv_rot(0, -(C_MARK_MID + half), deg));
+}
+
 /**
  * Draws one hour: long tick, its number, the half-hour tick and the
- * 10-minute dots — the port of drawHour()/hourDot()/hourNumber().
+ * 10-minute marks — the port of drawHour()/hourDot()/hourNumber().
  */
 static void prv_draw_hour(GContext *ctx, int raw) {
   bool h24 = clock_is_24h_style();
   int disp = h24 ? ((raw % 24) + 24) % 24 : ((raw - 1) % 12 + 12) % 12 + 1;
   float a = 30.0f * raw;
-
-  // Long tick at the full hour, short tick at the half hour: thick
-  // round-capped lines; endpoints inset by the cap radius so the visual
-  // pill length stays C_HOUR_LEN / C_HOUR_SLEN.
-  graphics_context_set_stroke_color(ctx, GColorWhite);
-  graphics_context_set_stroke_width(ctx, (uint8_t)(C_HOUR_W * s_scale + 0.5f));
-  float t_half = C_HOUR_LEN / 2 - C_HOUR_W / 2;
-  graphics_draw_line(ctx, prv_rot(0, -(C_MARK_MID - t_half), a),
-                          prv_rot(0, -(C_MARK_MID + t_half), a));
-  float s_half = C_HOUR_SLEN / 2 - C_HOUR_W / 2;
-  graphics_draw_line(ctx, prv_rot(0, -(C_MARK_MID - s_half), a + 15),
-                          prv_rot(0, -(C_MARK_MID + s_half), a + 15));
-
-  // 10-minute dots on the scale circle
-  graphics_context_set_fill_color(ctx, GColorWhite);
   static const float mark_offsets[] = {5, 10, 20, 25};
-  for (unsigned i = 0; i < 4; i++) {
-    GPoint p = prv_rot(0, -C_MARK_MID, a + mark_offsets[i]);
-    graphics_fill_circle(ctx, p, (uint16_t)(C_HOUR_RAD * s_scale + 0.5f));
+
+  graphics_context_set_stroke_color(ctx, GColorWhite);
+  if (s_fine_ticks) {
+    // Three bar lengths on one width: the 10-minute steps read as a ruler
+    // rather than as beads on a string.
+    prv_draw_mark(ctx, a, C_HOUR_LEN, C_FINE_W);
+    prv_draw_mark(ctx, a + 15, C_FINE_HALF_LEN, C_FINE_W);
+    for (unsigned i = 0; i < 4; i++) {
+      prv_draw_mark(ctx, a + mark_offsets[i], C_FINE_MIN_LEN, C_FINE_W);
+    }
+  } else {
+    // Long pill at the full hour, short one at the half hour, dots between
+    prv_draw_mark(ctx, a, C_HOUR_LEN, C_HOUR_W);
+    prv_draw_mark(ctx, a + 15, C_HOUR_SLEN, C_HOUR_W);
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    for (unsigned i = 0; i < 4; i++) {
+      GPoint p = prv_rot(0, -C_MARK_MID, a + mark_offsets[i]);
+      graphics_fill_circle(ctx, p, (uint16_t)(C_HOUR_RAD * s_scale + 0.5f));
+    }
   }
 
   // Hour number inside the ticks, its ink a fixed gap away from the tick.
@@ -692,6 +713,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_bool(PERSIST_KEY_PILL_BATTERY, s_pill_battery);
   }
 
+  t = dict_find(iter, MESSAGE_KEY_FINE_TICKS);
+  if (t) {
+    s_fine_ticks = prv_tuple_int(t) != 0;
+    persist_write_bool(PERSIST_KEY_FINE_TICKS, s_fine_ticks);
+  }
+
   t = dict_find(iter, MESSAGE_KEY_ACCENT_COLOR);
   if (t) {
     int32_t hex = prv_tuple_int(t);
@@ -755,6 +782,7 @@ static void prv_init(void) {
       ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
   s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)
       ? persist_read_bool(PERSIST_KEY_PILL_BATTERY) : true;
+  s_fine_ticks = persist_read_bool(PERSIST_KEY_FINE_TICKS);
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 

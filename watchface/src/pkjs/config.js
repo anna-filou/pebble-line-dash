@@ -8,6 +8,22 @@ module.exports = [
     "items": [
       {
         "type": "heading",
+        "defaultValue": "Dial"
+      },
+      {
+        "type": "toggle",
+        "messageKey": "FINE_TICKS",
+        "label": "Fine ticks",
+        "description": "Draw the scale as thin bars, with hour, half hour and 10 minutes told apart by length alone, instead of thick marks and round dots.",
+        "defaultValue": false
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
         "defaultValue": "Hand"
       },
       {
