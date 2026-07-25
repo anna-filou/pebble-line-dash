@@ -24,6 +24,7 @@
 #include <pebble.h>
 #include <ctype.h>
 #include <locale.h>
+#include <math.h>
 #include "message_keys.auto.h"
 
 #define MEASURE 0     // 1 = draw only the minute circle, for centering measurements
@@ -69,7 +70,8 @@
 // on screen, so C_RADIUS alone controls the curvature (field of view) of the
 // scale — smaller radius = stronger curvature = more hours visible.
 #define C_MARK_MID (C_RADIUS + 51.0f)  // scale circle the centered marks sit on
-#define R_NUM (C_RADIUS + 10.0f)       // hour number radius
+#define R_TICK_INNER (C_MARK_MID - C_HOUR_LEN / 2)  // inner end of the hour tick
+#define C_NUM_GAP 14.0f                // radial gap from the number to that end
 #define R_MINC (C_RADIUS - 54.0f)      // minute circle radius
 #define R_HAND_TIP (C_MARK_MID + C_HOUR_LEN / 2 + 15.0f)  // visual hand tip clearly past the ticks
 
@@ -81,6 +83,7 @@
 // Both platforms now render at the same scale, so they share one set of cuts.
 #define HOUR_FONT_KEY FONT_KEY_BITHAM_34_MEDIUM_NUMBERS
 #define HOUR_FONT_DY 22
+#define HOUR_INK_HALF_H 12.0f  // digits are 24 px tall, centered on the anchor
 #define MIN_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_25
 #define MIN_FONT_DY 16
 #define MIN_FONT_DX 1
@@ -165,6 +168,37 @@ static void prv_draw_text_centered(GContext *ctx, const char *str, GFont font,
                      GTextAlignmentCenter, NULL);
 }
 
+// Ink metrics of the hour font in pixels, measured in the emulator. The system
+// font ignores s_scale, so these are plain pixels and identical on both
+// platforms. Advance width and the two side bearings per digit; the cut has no
+// kerning (verified against rendered two-digit runs), so the ink box of any
+// hour string follows from the table.
+static const uint8_t s_dig_adv[10] = {23, 11, 19, 19, 21, 19, 20, 19, 20, 20};
+static const uint8_t s_dig_lsb[10] = {2, 1, 1, 2, 1, 3, 2, 2, 2, 2};
+static const uint8_t s_dig_rsb[10] = {1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
+
+/**
+ * Radius that leaves a constant radial gap C_NUM_GAP between the ink of an
+ * hour number and the inner end of its tick.
+ *
+ * Putting the glyph center on a fixed radius instead makes the gap depend on
+ * the digits and on the angle: a lone "9" ends up further from its tick than a
+ * "10", and off the vertical the number pulls away again as the tick reaches
+ * for a narrower part of the glyph run. So the distance is measured from the
+ * outline instead of the center: `half_w_px` and HOUR_INK_HALF_H span the ink
+ * box, and `r` is its extent along the tick direction. The box counts as a
+ * superellipse (n = 4) rather than a rectangle — a rectangle would hand the
+ * diagonal positions the distance to an empty box corner and push them in.
+ */
+static float prv_num_radius(float deg, float half_w_px) {
+  int32_t ta = DEG_TO_TRIGANGLE(deg);
+  float tx = fabsf((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
+  float ty = fabsf((float)cos_lookup(ta) / TRIG_MAX_RATIO) / HOUR_INK_HALF_H;
+  float tx2 = tx * tx, ty2 = ty * ty;
+  float r = 1.0f / sqrtf(sqrtf(tx2 * tx2 + ty2 * ty2));
+  return R_TICK_INNER - C_NUM_GAP - r / s_scale;
+}
+
 /**
  * Draws one hour: long tick, its number, the half-hour tick and the
  * 10-minute dots — the port of drawHour()/hourDot()/hourNumber().
@@ -194,12 +228,25 @@ static void prv_draw_hour(GContext *ctx, int raw) {
     graphics_fill_circle(ctx, p, (uint16_t)(C_HOUR_RAD * s_scale + 0.5f));
   }
 
-  // Hour number inside the ticks
+  // Hour number inside the ticks, its ink a fixed gap away from the tick.
+  // Drawn left aligned from a box placed by hand: centered alignment centers
+  // the advance width, which for a lopsided digit like "5" (3 px of bearing
+  // on the left, none on the right) puts the ink 1.5 px off the anchor.
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", disp);
-  GPoint np = prv_rot(0, -R_NUM, a);
+  int16_t adv = 0;
+  const char *c = buf;
+  for (; *c; c++) {
+    adv += s_dig_adv[*c - '0'];
+  }
+  int16_t ink_l = s_dig_lsb[(int)buf[0] - '0'];
+  int16_t ink_r = adv - s_dig_rsb[(int)c[-1] - '0'];
+  GPoint np = prv_rot(0, -prv_num_radius(a, (ink_r - ink_l) / 2.0f), a);
+  GRect box = GRect(np.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f),
+                    np.y - HOUR_FONT_DY, adv + 2, HOUR_FONT_DY * 2 + 10);
   graphics_context_set_text_color(ctx, GColorWhite);
-  prv_draw_text_centered(ctx, buf, s_hour_font, np, HOUR_FONT_DY);
+  graphics_draw_text(ctx, buf, s_hour_font, box, GTextOverflowModeFill,
+                     GTextAlignmentLeft, NULL);
 }
 
 /**
