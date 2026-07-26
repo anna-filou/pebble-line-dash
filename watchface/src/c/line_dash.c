@@ -25,6 +25,7 @@
 
 #include <pebble.h>
 #include <ctype.h>
+#include <stdlib.h>
 #include <locale.h>
 #include "message_keys.auto.h"
 
@@ -133,6 +134,7 @@
 #define PERSIST_KEY_FINE_TICKS 5
 #define PERSIST_KEY_SHAKE_PILL 6
 #define PERSIST_KEY_MINUTE_COLON 7
+#define PERSIST_KEY_HAND_MODE 8
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
@@ -151,7 +153,14 @@ static Animation *s_fill_anim;
 static bool s_was_plugged;      // last known plug state, to spot the transition
 static bool s_charge_dismissed; // gauge shaken away for this charging session
 
-static bool s_hand_full;     // true = hand across the whole dial, false = needle tip
+// Hand shapes. 0 and 1 match the boolean this setting used to be, so a watch
+// that stored the old toggle keeps the hand it had.
+typedef enum {
+  HAND_NEEDLE = 0,  // fine tip reaching past the marks
+  HAND_FULL = 1,    // bar across the whole dial
+  HAND_SCALE = 2,   // tip stopping on the scale circle
+} HandMode;
+static uint8_t s_hand_mode;
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_minute_colon; // prefix the minute with a colon, smaller type
 static bool s_pill_battery;  // enable the battery page
@@ -253,8 +262,11 @@ static float prv_tick_inner(void) {
   return C_MARK_MID - prv_hour_len() / 2;
 }
 
+// Where the needle ends: on the scale circle itself, or clear of the marks.
 static float prv_hand_tip(void) {
-  return C_MARK_MID + prv_hour_len() / 2 + C_HAND_CLEAR;
+  return s_hand_mode == HAND_SCALE
+      ? C_MARK_MID
+      : C_MARK_MID + prv_hour_len() / 2 + C_HAND_CLEAR;
 }
 
 /**
@@ -525,7 +537,7 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
   }
 
   // Hand on top of the scale
-  if (s_hand_full) {
+  if (s_hand_mode == HAND_FULL) {
     graphics_context_set_fill_color(ctx, s_accent);
     gpath_rotate_to(s_hand_path, DEG_TO_TRIGANGLE(s_angle));
     gpath_move_to(s_hand_path, GPoint(s_w / 2, s_h / 2));
@@ -803,6 +815,9 @@ static void prv_build_bolt_path(void) {
 // A tuple carries however many bytes the sender packed into it, so read it by
 // its length; value->int32 on a narrower tuple would read past its end.
 static int32_t prv_tuple_int(const Tuple *t) {
+  if (t->type == TUPLE_CSTRING) {
+    return atoi(t->value->cstring);  // a select can come over as text
+  }
   switch (t->length) {
     case 0:  return 0;
     case 1:  return t->value->int8;
@@ -814,8 +829,9 @@ static int32_t prv_tuple_int(const Tuple *t) {
 static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   Tuple *t = dict_find(iter, MESSAGE_KEY_HAND_STYLE);
   if (t) {
-    s_hand_full = prv_tuple_int(t) != 0;
-    persist_write_bool(PERSIST_KEY_HAND_FULL, s_hand_full);
+    int32_t v = prv_tuple_int(t);
+    s_hand_mode = (v == HAND_FULL || v == HAND_SCALE) ? v : HAND_NEEDLE;
+    persist_write_int(PERSIST_KEY_HAND_MODE, s_hand_mode);
   }
 
   t = dict_find(iter, MESSAGE_KEY_SHOW_MINUTE);
@@ -908,7 +924,12 @@ static void prv_window_unload(Window *window) {
 
 static void prv_init(void) {
   setlocale(LC_ALL, "");  // localized strftime for the date pill
-  s_hand_full = persist_read_bool(PERSIST_KEY_HAND_FULL);
+  if (persist_exists(PERSIST_KEY_HAND_MODE)) {
+    s_hand_mode = persist_read_int(PERSIST_KEY_HAND_MODE);
+  } else {
+    // Upgrade from when this was a plain "full length" toggle
+    s_hand_mode = persist_read_bool(PERSIST_KEY_HAND_FULL) ? HAND_FULL : HAND_NEEDLE;
+  }
   s_show_minute = persist_exists(PERSIST_KEY_SHOW_MINUTE)
       ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
   s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)

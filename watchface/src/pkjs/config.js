@@ -41,11 +41,16 @@ module.exports = [
         "defaultValue": true
       },
       {
-        "type": "toggle",
+        "type": "select",
         "messageKey": "HAND_STYLE",
-        "label": "Full-length hand",
-        "description": "On: the hand runs across the whole dial. Off: it ends in a fine needle tip past the hour marks.",
-        "defaultValue": false
+        "label": "Hand",
+        "description": "How far the hand reaches: past the hour marks, only up to the scale itself, or across the whole dial.",
+        "defaultValue": 0,
+        "options": [
+          { "label": "Needle past the marks", "value": 0 },
+          { "label": "Needle to the scale", "value": 2 },
+          { "label": "Across the dial", "value": 1 }
+        ]
       },
       {
         "type": "color",
