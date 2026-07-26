@@ -13,11 +13,15 @@ pebble install --emulator emery   # or: gabbro
 
 Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
 
-- **Fine ticks** — draw the scale as thin bars for a more technical look, with
-  the full hour, the half hour and the 10-minute steps told apart by length
-  alone instead of by thick marks and round dots (default off). The hour bar
-  keeps its length, so the numbers and the hand tip stay put and only the
-  weight of the scale changes.
+- **Fine ticks** — draw the scale as thin bars for a more technical look
+  (default off): a bar every single minute, with the full hour, the half hour
+  and the 10-minute steps told apart by length alone instead of by thick marks
+  and round dots. The bars are shorter than the classic marks throughout, and
+  the hour numbers and the hand tip follow the hour bar outwards. One minute is
+  only 2.3 px of arc at the scale radius, so the single-minute bars are drawn
+  as hairlines; they cost no measurable render time, as thin lines are cheaper
+  than the antialiased pills and dots they replace and off-screen marks are
+  dropped before drawing.
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Full-length hand** — on: the hand runs across the whole dial; off (default): it ends in a fine needle tip past the hour marks.
 - **Accent color** — color of the hand and the minute circle (default red).

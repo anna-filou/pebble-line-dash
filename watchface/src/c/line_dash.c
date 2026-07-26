@@ -6,8 +6,10 @@
  *
  * Dial engine: the hour scale lives on a virtual circle whose center sits
  * `C_RADIUS` behind the screen center, opposite the hand direction. Per frame
- * only the visible neighborhood (current hour +-2) is drawn from rotated
- * points — a direct port of the original rotatePoints() approach. All design
+ * the neighborhood of the current hour (+-2) is drawn from rotated points — a
+ * direct port of the original rotatePoints() approach. That is a coarse cut:
+ * it spans 120 degrees of scale while the display shows less than half of it,
+ * so prv_draw_mark() drops the marks that land off screen. All design
  * constants are in Bangle.js reference units (176 px screen) and scaled by
  * `s_scale` at runtime. Ticks and dots are centered on the scale circle
  * `C_MARK_MID` and drawn as round-capped strokes (pill shape).
@@ -48,13 +50,18 @@
 #define C_HOUR_RAD 4.0f     // dot radius
 #define C_NUM_SIZE 22.0f    // minute circle radius
 
-// Fine tick style: every mark becomes a thin bar and the three lengths alone
-// code the 60 / 30 / 10 minute steps, for a more technical scale. The full
-// hour keeps C_HOUR_LEN, so the numbers and the hand tip stay where they are
-// and only the weight of the scale changes.
-#define C_FINE_W 3.0f          // bar width, all three marks
-#define C_FINE_HALF_LEN 18.0f  // half-hour bar
-#define C_FINE_MIN_LEN 9.0f    // 10-minute bar
+// Fine tick style: every mark becomes a thin bar and the length alone codes
+// the 60 / 30 / 10 / 1 minute steps, for a more technical scale. Shorter than
+// the classic marks throughout — the numbers and the hand tip follow the hour
+// length (see prv_hour_len()), so they move out with it.
+// At the scale radius one minute is only 2.3 px of arc, so the single-minute
+// marks have to stay hairlines to read as a ruler instead of a grey band.
+#define C_FINE_W 3.0f          // bar width, hour to 10-minute marks
+#define C_FINE_MIN_W 1.0f      // single-minute hairline
+#define C_FINE_HOUR_LEN 22.0f  // full-hour bar
+#define C_FINE_HALF_LEN 14.0f  // half-hour bar
+#define C_FINE_TEN_LEN 9.0f    // 10-minute bar
+#define C_FINE_MIN_LEN 5.0f    // single-minute bar
 
 // Date pill overlay (wrist shake), port of drawOverlayPill()/drawDateOverlay().
 // Slides in from the top like a system notification and back out on timeout.
@@ -77,10 +84,9 @@
 // on screen, so C_RADIUS alone controls the curvature (field of view) of the
 // scale — smaller radius = stronger curvature = more hours visible.
 #define C_MARK_MID (C_RADIUS + 51.0f)  // scale circle the centered marks sit on
-#define R_TICK_INNER (C_MARK_MID - C_HOUR_LEN / 2)  // inner end of the hour tick
-#define C_NUM_GAP 14.0f                // radial gap from the number to that end
+#define C_NUM_GAP 14.0f                // radial gap from the number to the tick
 #define R_MINC (C_RADIUS - 54.0f)      // minute circle radius
-#define R_HAND_TIP (C_MARK_MID + C_HOUR_LEN / 2 + 15.0f)  // visual hand tip clearly past the ticks
+#define C_HAND_CLEAR 15.0f             // hand tip reach past the outer tick end
 
 // Typography: hour numbers in system Bitham (Gotham); the minute digits in
 // bundled Montserrat SemiBold (SIL OFL, the closest free relative) because
@@ -208,6 +214,21 @@ static float prv_abs(float v) {
   return v < 0.0f ? -v : v;
 }
 
+// The two dial styles hang their hour mark off the same scale circle but at
+// different lengths, and the numbers and the hand tip follow that length:
+// the gap to the number and the reach of the tip stay the same either way.
+static float prv_hour_len(void) {
+  return s_fine_ticks ? C_FINE_HOUR_LEN : C_HOUR_LEN;
+}
+
+static float prv_tick_inner(void) {
+  return C_MARK_MID - prv_hour_len() / 2;
+}
+
+static float prv_hand_tip(void) {
+  return C_MARK_MID + prv_hour_len() / 2 + C_HAND_CLEAR;
+}
+
 /**
  * Radius that leaves a constant radial gap C_NUM_GAP between the ink of an
  * hour number and the inner end of its tick.
@@ -227,17 +248,25 @@ static float prv_num_radius(float deg, float half_w_px) {
   float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / HOUR_INK_HALF_H;
   float tx2 = tx * tx, ty2 = ty * ty;
   float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
-  return R_TICK_INNER - C_NUM_GAP - r / s_scale;
+  return prv_tick_inner() - C_NUM_GAP - r / s_scale;
 }
 
 // One mark of the scale: a stroke of `len` centered on C_MARK_MID at `deg`.
 // The endpoints are inset by the cap radius, so the visual length of the
-// round-capped stroke comes out as `len` whatever the width.
+// round-capped stroke comes out as `len` whatever the width. Marks off the
+// display are dropped here — with the single-minute ruler most of the drawn
+// hour neighborhood falls outside it.
 static void prv_draw_mark(GContext *ctx, float deg, float len, float width) {
-  graphics_context_set_stroke_width(ctx, (uint8_t)(width * s_scale + 0.5f));
   float half = len / 2 - width / 2;
-  graphics_draw_line(ctx, prv_rot(0, -(C_MARK_MID - half), deg),
-                          prv_rot(0, -(C_MARK_MID + half), deg));
+  GPoint a = prv_rot(0, -(C_MARK_MID - half), deg);
+  GPoint b = prv_rot(0, -(C_MARK_MID + half), deg);
+  int16_t m = (int16_t)(width * s_scale) + 1;
+  if ((a.x < -m && b.x < -m) || (a.x > s_w + m && b.x > s_w + m) ||
+      (a.y < -m && b.y < -m) || (a.y > s_h + m && b.y > s_h + m)) {
+    return;
+  }
+  graphics_context_set_stroke_width(ctx, (uint8_t)(width * s_scale + 0.5f));
+  graphics_draw_line(ctx, a, b);
 }
 
 /**
@@ -252,12 +281,18 @@ static void prv_draw_hour(GContext *ctx, int raw) {
 
   graphics_context_set_stroke_color(ctx, GColorWhite);
   if (s_fine_ticks) {
-    // Three bar lengths on one width: the 10-minute steps read as a ruler
-    // rather than as beads on a string.
-    prv_draw_mark(ctx, a, C_HOUR_LEN, C_FINE_W);
+    // Four bar lengths on two widths, so the scale reads as a ruler rather
+    // than as beads on a string. The single minutes go in first as hairlines
+    // and the coarser marks overwrite them where they coincide.
+    for (int m = 1; m < 60; m++) {
+      if (m % 10 != 0) {
+        prv_draw_mark(ctx, a + m * 0.5f, C_FINE_MIN_LEN, C_FINE_MIN_W);
+      }
+    }
+    prv_draw_mark(ctx, a, C_FINE_HOUR_LEN, C_FINE_W);
     prv_draw_mark(ctx, a + 15, C_FINE_HALF_LEN, C_FINE_W);
     for (unsigned i = 0; i < 4; i++) {
-      prv_draw_mark(ctx, a + mark_offsets[i], C_FINE_MIN_LEN, C_FINE_W);
+      prv_draw_mark(ctx, a + mark_offsets[i], C_FINE_TEN_LEN, C_FINE_W);
     }
   } else {
     // Long pill at the full hour, short one at the half hour, dots between
@@ -468,12 +503,12 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
   } else {
     // Round-capped needle from the (offscreen) scale center to just beyond
     // the ticks; endpoint inset by the cap radius so the visual tip lands on
-    // R_HAND_TIP. No rounding up on the width: the round cap already makes
+    // the tip radius. No rounding up on the width: the round cap already makes
     // the stroke look heavier than the sharp polygon of the same width.
     graphics_context_set_stroke_color(ctx, s_accent);
     graphics_context_set_stroke_width(ctx, (uint8_t)(C_HAND_W * s_scale));
     graphics_draw_line(ctx, s_rotc,
-                       prv_rot(0, -(R_HAND_TIP - C_HAND_W / 2), s_angle));
+                       prv_rot(0, -(prv_hand_tip() - C_HAND_W / 2), s_angle));
   }
 #endif
 
