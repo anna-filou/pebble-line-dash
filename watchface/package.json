@@ -25,13 +25,44 @@
       "PILL_BATTERY",
       "FINE_TICKS",
       "SHAKE_PILL",
-      "MINUTE_COLON"
+      "MINUTE_COLON",
+      "HOUR_SIZE"
     ],
     "resources": {
       "media": [
         {
           "type": "font",
           "name": "FONT_JOST_34",
+          "file": "fonts/Jost-Medium.ttf",
+          "characterRegex": "[0-9]",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "font",
+          "name": "FONT_JOST_80",
+          "file": "fonts/Jost-Medium.ttf",
+          "characterRegex": "[0-9]",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "font",
+          "name": "FONT_JOST_48",
+          "file": "fonts/Jost-Medium.ttf",
+          "characterRegex": "[0-9]",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "font",
+          "name": "FONT_JOST_60",
           "file": "fonts/Jost-Medium.ttf",
           "characterRegex": "[0-9]",
           "targetPlatforms": [

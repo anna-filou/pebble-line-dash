@@ -16,6 +16,18 @@ module.exports = [
         "label": "Fine ticks",
         "description": "Draw the scale as thin bars, with hour, half hour, 10 minutes and single minutes told apart by length alone. Off: thicker marks with round dots every ten minutes, as the dial started out.",
         "defaultValue": true
+      },
+      {
+        "type": "select",
+        "messageKey": "HOUR_SIZE",
+        "label": "Hour numbers",
+        "description": "How large the hours are set. They hang from the same line under the ticks and grow inwards, so what limits them is the minute circle: large takes the biggest size that still clears it. Largest goes past that and turns the minute circle off to make the room — the time is then read off the scale alone.",
+        "defaultValue": 0,
+        "options": [
+          { "label": "Standard", "value": 0 },
+          { "label": "Large", "value": 1 },
+          { "label": "Largest (no minute circle)", "value": 2 }
+        ]
       }
     ]
   },

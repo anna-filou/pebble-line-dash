@@ -42,6 +42,18 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   bars are drawn as hairlines; they cost no measurable render time, as thin
   lines are cheaper than the antialiased pills and dots they replace and
   off-screen marks are dropped before drawing.
+- **Hour numbers** — standard, large or largest (default standard). The
+  numbers hang from the same line under the ticks and grow inwards, so what
+  limits them is not the scale but the minute circle: a number grows sideways
+  as well, and at the top of the hour it shares its angle with the circle.
+  Simulated over every minute of the day, the largest cut that never touches
+  it is 60 on a 12-hour dial (42 px digits against the standard 24) and 48 on
+  a 24-hour one (34 px), where the widest hour reads "20" rather than "10" —
+  which is why **large** is two cuts, picked from the clock style. **Largest**
+  goes past that to 56 px and turns the minute circle off to make the room;
+  there the limit is the neighbouring hour instead. The minute circle setting
+  is left alone by this and takes effect again as soon as the hours come back
+  down.
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Colon before the minute** — default on. Off, the circle shows the bare
   minute in a larger cut: 21 px tall against 18 with the colon, still under the

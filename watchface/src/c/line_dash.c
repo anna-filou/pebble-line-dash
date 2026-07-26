@@ -119,7 +119,6 @@
 #define HOUR_FONT_RES RESOURCE_ID_FONT_JOST_34
 #define HOUR_FONT_DY 22
 #define HOUR_INK_HALF_H 12.0f  // digits are 24 px tall, centered on the anchor
-
 #define MIN_FONT_RES RESOURCE_ID_FONT_JOST_25
 #define MIN_FONT_DY 16
 // Jost sets ":44" symmetrically enough that advance-width centering lands the
@@ -146,6 +145,7 @@
 #define PERSIST_KEY_SHAKE_PILL 6
 #define PERSIST_KEY_MINUTE_COLON 7
 #define PERSIST_KEY_HAND_MODE 8
+#define PERSIST_KEY_HOUR_SIZE 10
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
@@ -172,8 +172,17 @@ typedef enum {
   HAND_SCALE = 2,   // tip stopping on the scale circle
 } HandMode;
 static uint8_t s_hand_mode;
+// Hour number sizes. HOUR_HUGE stands where the minute circle would be, so it
+// drops the circle rather than letting the two collide.
+typedef enum {
+  HOUR_STD = 0,    // 24 px digits, as the dial has always had them
+  HOUR_LARGE = 1,  // the largest cut that still clears the circle
+  HOUR_HUGE = 2,   // 56 px, the circle giving way
+} HourSize;
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_minute_colon; // prefix the minute with a colon, smaller type
+static uint8_t s_hour_size; // HourSize: which hour cut is in use
+static bool s_hour_24h;     // clock style the resident cut was chosen for
 static bool s_pill_battery;  // enable the battery page
 static bool s_shake_pill;    // let a wrist shake bring the pill up at all
 static time_t s_last_tap;    // for spotting sustained motion
@@ -240,6 +249,71 @@ static void prv_draw_text_centered(GContext *ctx, const char *str, GFont font,
 static const uint8_t s_dig_adv[10] = {21, 16, 21, 20, 21, 20, 21, 19, 20, 21};
 static const uint8_t s_dig_lsb[10] = {1, 3, 1, 2, 1, 1, 2, 1, 2, 2};
 static const uint8_t s_dig_rsb[10] = {1, 4, 2, 2, 1, 1, 2, 0, 2, 2};
+// The large cut, derived from the font outlines rather than measured: the same
+// derivation reproduces the table above to the pixel, all thirty values.
+// The three large cuts, keyed by how much room the dial leaves (see
+// prv_apply_hour_cut). Derived from the font outlines rather than measured:
+// the same derivation reproduces the table above to the pixel, all thirty
+// values.
+static const uint8_t s_big48_adv[10] = {30, 23, 29, 28, 30, 29, 29, 27, 28, 29};
+static const uint8_t s_big48_lsb[10] = {2, 4, 1, 3, 1, 2, 2, 1, 3, 2};
+static const uint8_t s_big48_rsb[10] = {2, 6, 2, 2, 1, 2, 2, 0, 3, 2};
+static const uint8_t s_big60_adv[10] = {38, 28, 36, 35, 38, 36, 37, 33, 35, 37};
+static const uint8_t s_big60_lsb[10] = {2, 4, 1, 3, 1, 2, 3, 2, 3, 3};
+static const uint8_t s_big60_rsb[10] = {3, 7, 3, 3, 2, 3, 3, 0, 3, 3};
+static const uint8_t s_big80_adv[10] = {50, 38, 48, 46, 50, 48, 49, 44, 46, 49};
+static const uint8_t s_big80_lsb[10] = {3, 6, 2, 4, 1, 3, 4, 2, 4, 4};
+static const uint8_t s_big80_rsb[10] = {3, 10, 4, 3, 2, 3, 4, 0, 4, 4};
+
+// Whichever cut is in use, so the drawing code stays free of the branch
+static const uint8_t *s_adv = s_dig_adv, *s_lsb = s_dig_lsb, *s_rsb = s_dig_rsb;
+static int16_t s_hour_dy = HOUR_FONT_DY;
+static float s_hour_ink_half = HOUR_INK_HALF_H;
+
+/**
+ * Puts the chosen hour cut in place: its font, its ink metrics and the two
+ * offsets that follow from them. Called at startup and whenever something that
+ * governs the size changes, so only one cut is ever resident.
+ *
+ * What caps the size is not the scale but the minute circle: an hour number
+ * grows sideways as well as inwards, and at the top of the hour it shares its
+ * angle with the circle. Simulated over every minute of the day, the largest
+ * cut that never touches it is 60 on a 12-hour dial and 48 on a 24-hour one,
+ * where the widest hour reads "20" instead of "10" — hence two cuts for one
+ * setting. HOUR_HUGE goes past that at 80 and drops the minute circle to make
+ * the room; there the limit is the neighbouring hour instead.
+ */
+static void prv_apply_hour_cut(void) {
+  if (s_hour_font) {
+    fonts_unload_custom_font(s_hour_font);
+  }
+  s_hour_24h = clock_is_24h_style();
+  uint32_t res;
+  if (s_hour_size == HOUR_HUGE) {
+    res = RESOURCE_ID_FONT_JOST_80;
+    s_adv = s_big80_adv; s_lsb = s_big80_lsb; s_rsb = s_big80_rsb;
+    s_hour_dy = 52; s_hour_ink_half = 28.0f;
+  } else if (s_hour_size == HOUR_LARGE && !s_hour_24h) {
+    res = RESOURCE_ID_FONT_JOST_60;
+    s_adv = s_big60_adv; s_lsb = s_big60_lsb; s_rsb = s_big60_rsb;
+    s_hour_dy = 39; s_hour_ink_half = 21.0f;
+  } else if (s_hour_size == HOUR_LARGE) {
+    res = RESOURCE_ID_FONT_JOST_48;
+    s_adv = s_big48_adv; s_lsb = s_big48_lsb; s_rsb = s_big48_rsb;
+    s_hour_dy = 31; s_hour_ink_half = 16.8f;
+  } else {
+    res = HOUR_FONT_RES;
+    s_adv = s_dig_adv; s_lsb = s_dig_lsb; s_rsb = s_dig_rsb;
+    s_hour_dy = HOUR_FONT_DY; s_hour_ink_half = HOUR_INK_HALF_H;
+  }
+  s_hour_font = fonts_load_custom_font(resource_get_handle(res));
+}
+
+// The largest hour numbers stand where the circle would be, so the setting
+// yields to them instead of the two overlapping.
+static bool prv_minute_visible(void) {
+  return s_show_minute && s_hour_size != HOUR_HUGE;
+}
 
 // Square root by Newton iteration, seeded by halving the exponent in place.
 // The toolchain's sqrtf() cannot be used: it reaches for an FPU that watch
@@ -286,7 +360,7 @@ static float prv_hand_tip(void) {
 static float prv_num_radius(float deg, float half_w_px) {
   int32_t ta = DEG_TO_TRIGANGLE(deg);
   float tx = prv_abs((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
-  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / HOUR_INK_HALF_H;
+  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / s_hour_ink_half;
   float tx2 = tx * tx, ty2 = ty * ty;
   float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
   return R_TICK_INNER - C_NUM_GAP - r / s_scale;
@@ -363,13 +437,13 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   int16_t adv = 0;
   const char *c = buf;
   for (; *c; c++) {
-    adv += s_dig_adv[*c - '0'];
+    adv += s_adv[*c - '0'];
   }
-  int16_t ink_l = s_dig_lsb[(int)buf[0] - '0'];
-  int16_t ink_r = adv - s_dig_rsb[(int)c[-1] - '0'];
+  int16_t ink_l = s_lsb[(int)buf[0] - '0'];
+  int16_t ink_r = adv - s_rsb[(int)c[-1] - '0'];
   GPoint np = prv_rot(0, -prv_num_radius(a, (ink_r - ink_l) / 2.0f), a);
   GRect box = GRect(np.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f),
-                    np.y - HOUR_FONT_DY, s_w, HOUR_FONT_DY * 2 + 10);
+                    np.y - s_hour_dy, s_w, s_hour_dy * 2 + 10);
   graphics_context_set_text_color(ctx, GColorWhite);
   graphics_draw_text(ctx, buf, s_hour_font, box, GTextOverflowModeFill,
                      GTextAlignmentLeft, NULL);
@@ -560,7 +634,7 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
 
   // The minute circle pauses while the pill is up — a half-covered ring
   // peeking out behind the pill looks accidental
-  if (s_show_minute && s_pill_state == PILL_HIDDEN) {
+  if (prv_minute_visible() && s_pill_state == PILL_HIDDEN) {
     prv_draw_minute_circle(ctx);
   }
 }
@@ -782,6 +856,12 @@ static void prv_battery_handler(BatteryChargeState charge) {
 }
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
+  // The clock style is a system setting with no event of its own, and it
+  // decides how wide the widest hour is ("20" against "10"), so the large cut
+  // is re-picked when it changes under us.
+  if (s_hour_size == HOUR_LARGE && clock_is_24h_style() != s_hour_24h) {
+    prv_apply_hour_cut();
+  }
   prv_update_time();
   prv_set_rotc();
   layer_mark_dirty(s_dial_layer);
@@ -862,6 +942,19 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_bool(PERSIST_KEY_SHAKE_PILL, s_shake_pill);
   }
 
+  t = dict_find(iter, MESSAGE_KEY_HOUR_SIZE);
+  if (t) {
+    int32_t v = prv_tuple_int(t);
+    uint8_t size = (v == HOUR_LARGE || v == HOUR_HUGE) ? v : HOUR_STD;
+    if (size != s_hour_size) {
+      s_hour_size = size;
+      if (s_hour_font) {
+        prv_apply_hour_cut();  // before the window exists the load does it
+      }
+    }
+    persist_write_int(PERSIST_KEY_HOUR_SIZE, s_hour_size);
+  }
+
   t = dict_find(iter, MESSAGE_KEY_FINE_TICKS);
   if (t) {
     s_fine_ticks = prv_tuple_int(t) != 0;
@@ -888,7 +981,7 @@ static void prv_window_load(Window *window) {
   s_scale = (float)(s_w < s_h ? s_w : s_h) / REF_H;
 
   window_set_background_color(window, GColorBlack);
-  s_hour_font = fonts_load_custom_font(resource_get_handle(HOUR_FONT_RES));
+  prv_apply_hour_cut();
   s_min_font = fonts_load_custom_font(resource_get_handle(MIN_FONT_RES));
   s_min_bare_font = fonts_load_custom_font(resource_get_handle(MIN_BARE_FONT_RES));
   s_pill_small_font = fonts_load_custom_font(resource_get_handle(PILL_SMALL_FONT_RES));
@@ -945,6 +1038,8 @@ static void prv_init(void) {
       ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
   s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)
       ? persist_read_bool(PERSIST_KEY_MINUTE_COLON) : true;
+  s_hour_size = persist_exists(PERSIST_KEY_HOUR_SIZE)
+      ? (uint8_t)persist_read_int(PERSIST_KEY_HOUR_SIZE) : HOUR_STD;
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 

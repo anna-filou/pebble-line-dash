@@ -48,8 +48,9 @@ heading.
 - On the charger the gauge comes up by itself and stays, tracking the level as
   it climbs, with a bolt while charging
 - Cycling and running are filtered out, so the pill stays down while you move
-- Settings: fine or classic marks, shake and battery page on/off, minute
-  circle with or without its colon, three hand lengths, accent color
+- Settings: fine or classic marks, hour numbers in three sizes, shake and
+  battery page on/off, minute circle with or without its colon, three hand
+  lengths, accent color
 
 Drawn natively for the Pebble Time 2 and Round 2 displays — identical stroke
 weights on both, with the round display showing more of the dial rather than a
