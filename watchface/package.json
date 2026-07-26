@@ -31,8 +31,18 @@
       "media": [
         {
           "type": "font",
-          "name": "FONT_MONTSERRAT_25",
-          "file": "fonts/Montserrat-SemiBold.ttf",
+          "name": "FONT_JOST_34",
+          "file": "fonts/Jost-Medium.ttf",
+          "characterRegex": "[0-9]",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "font",
+          "name": "FONT_JOST_25",
+          "file": "fonts/Jost-Medium.ttf",
           "characterRegex": "[0-9:]",
           "targetPlatforms": [
             "emery",
@@ -41,8 +51,8 @@
         },
         {
           "type": "font",
-          "name": "FONT_MONTSERRAT_30",
-          "file": "fonts/Montserrat-SemiBold.ttf",
+          "name": "FONT_JOST_30",
+          "file": "fonts/Jost-Medium.ttf",
           "characterRegex": "[0-9]",
           "targetPlatforms": [
             "emery",

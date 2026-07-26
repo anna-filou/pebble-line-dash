@@ -104,25 +104,34 @@
 #define R_TICK_INNER (C_MARK_MID - C_HOUR_LEN)  // inner end of the hour mark
 #define C_HAND_CLEAR 15.0f             // hand tip reach past the scale line
 
-// Typography: hour numbers in system Bitham (Gotham); the minute digits in
-// bundled Montserrat SemiBold (SIL OFL, the closest free relative) because
-// Bitham has no cut small enough to keep the minute under the hour.
-// DY places the visual glyph center on the anchor (measured in the emulator);
-// DX compensates the colon: advance-width centering puts the ink ~2 px left.
+// Typography: the dial is set in bundled Jost Medium (SIL OFL) — a geometric
+// sans like the system Bitham it started out with, but a weight lighter, which
+// sits better next to a scale drawn in hairlines. The system cuts could not
+// serve the minute anyway, having nothing small enough to keep it under the
+// hour.
+// The pill keeps Montserrat SemiBold, and that is deliberate: Jost draws its J
+// with a descender a third of the cap height deep, and the pill is the one
+// place where letters appear — French JEUDI and Spanish JUEVES would hang into
+// the date line below, and the month names (JAN, JUN, JUL) into the border.
+// Montserrat sets the J on the baseline, so the pill keeps its size.
+// DY places the visual glyph center on the anchor (measured in the emulator).
 // Both platforms now render at the same scale, so they share one set of cuts.
-#define HOUR_FONT_KEY FONT_KEY_BITHAM_34_MEDIUM_NUMBERS
+#define HOUR_FONT_RES RESOURCE_ID_FONT_JOST_34
 #define HOUR_FONT_DY 22
 #define HOUR_INK_HALF_H 12.0f  // digits are 24 px tall, centered on the anchor
-#define MIN_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_25
+
+#define MIN_FONT_RES RESOURCE_ID_FONT_JOST_25
 #define MIN_FONT_DY 16
-#define MIN_FONT_DX 1
+// Jost sets ":44" symmetrically enough that advance-width centering lands the
+// ink on the anchor; the nudge the previous cut needed is gone.
+#define MIN_FONT_DX 0
 // Without the colon the two digits have the circle to themselves and take a
 // larger cut: 21 px tall against the hour's 24, so the minute still reads as
 // the smaller of the two, and it is the circle that sets the ceiling — at 30
 // the widest minutes ("44", "59") clear the ring by barely a pixel. DY
 // measured the same way as the others.
-#define MIN_BARE_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_30
-#define MIN_BARE_DY 19
+#define MIN_BARE_FONT_RES RESOURCE_ID_FONT_JOST_30
+#define MIN_BARE_DY 20
 #define PILL_SMALL_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P24
 #define PILL_SMALL_DY 15
 #define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
@@ -222,14 +231,15 @@ static void prv_draw_text_centered(GContext *ctx, const char *str, GFont font,
                      GTextAlignmentCenter, NULL);
 }
 
-// Ink metrics of the hour font in pixels, measured in the emulator. The system
-// font ignores s_scale, so these are plain pixels and identical on both
-// platforms. Advance width and the two side bearings per digit; the cut has no
-// kerning (verified against rendered two-digit runs), so the ink box of any
-// hour string follows from the table.
-static const uint8_t s_dig_adv[10] = {23, 11, 19, 19, 21, 19, 20, 19, 20, 20};
-static const uint8_t s_dig_lsb[10] = {2, 1, 1, 2, 1, 3, 2, 2, 2, 2};
-static const uint8_t s_dig_rsb[10] = {1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
+// Ink metrics of the hour cut in pixels, measured in the emulator (the same
+// method reproduces the old Bitham table exactly). Both platforms render the
+// text at the same size, so these are plain pixels and identical on both.
+// Advance width and the two side bearings per digit; the cut has no kerning
+// (verified against rendered two-digit runs), so the ink box of any hour
+// string follows from the table.
+static const uint8_t s_dig_adv[10] = {21, 16, 21, 20, 21, 20, 21, 19, 20, 21};
+static const uint8_t s_dig_lsb[10] = {1, 3, 1, 2, 1, 1, 2, 1, 2, 2};
+static const uint8_t s_dig_rsb[10] = {1, 4, 2, 2, 1, 1, 2, 0, 2, 2};
 
 // Square root by Newton iteration, seeded by halving the exponent in place.
 // The toolchain's sqrtf() cannot be used: it reaches for an FPU that watch
@@ -878,7 +888,7 @@ static void prv_window_load(Window *window) {
   s_scale = (float)(s_w < s_h ? s_w : s_h) / REF_H;
 
   window_set_background_color(window, GColorBlack);
-  s_hour_font = fonts_get_system_font(HOUR_FONT_KEY);
+  s_hour_font = fonts_load_custom_font(resource_get_handle(HOUR_FONT_RES));
   s_min_font = fonts_load_custom_font(resource_get_handle(MIN_FONT_RES));
   s_min_bare_font = fonts_load_custom_font(resource_get_handle(MIN_BARE_FONT_RES));
   s_pill_small_font = fonts_load_custom_font(resource_get_handle(PILL_SMALL_FONT_RES));
@@ -908,6 +918,7 @@ static void prv_window_unload(Window *window) {
   animation_unschedule_all();
   layer_destroy(s_pill_layer);
   layer_destroy(s_dial_layer);
+  fonts_unload_custom_font(s_hour_font);
   fonts_unload_custom_font(s_min_font);
   fonts_unload_custom_font(s_min_bare_font);
   fonts_unload_custom_font(s_pill_small_font);

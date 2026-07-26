@@ -9,6 +9,24 @@ pebble build
 pebble install --emulator emery   # or: gabbro
 ```
 
+## Type
+
+The dial — hour numbers and the digital minute — is set in **Jost Medium**, a
+geometric sans in the line of the system Bitham the watchface started out with,
+but one weight lighter so the numbers do not outweigh a scale drawn in
+hairlines. The digit metrics in `line_dash.c` (`s_dig_adv` / `s_dig_lsb` /
+`s_dig_rsb`) are measured from emulator renders; the same procedure reproduces
+the old Bitham table exactly, which is how it was checked.
+
+The date pill stays on **Montserrat SemiBold**. Jost hangs its J a third of the
+cap height below the baseline, and the pill is the only place with letters in
+it: French `JEUDI` and Spanish `JUEVES` would drop into the date line, the
+month abbreviations `JAN` / `JUN` / `JUL` into the border. Montserrat sets the
+J on the baseline, so the pill keeps its proportions.
+
+Both faces are SIL OFL; the license texts sit next to them in
+`resources/fonts/`.
+
 ## Settings
 
 Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
