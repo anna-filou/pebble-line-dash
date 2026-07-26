@@ -24,7 +24,6 @@
 #include <pebble.h>
 #include <ctype.h>
 #include <locale.h>
-#include <math.h>
 #include "message_keys.auto.h"
 
 #define MEASURE 0     // 1 = draw only the minute circle, for centering measurements
@@ -187,6 +186,28 @@ static const uint8_t s_dig_adv[10] = {23, 11, 19, 19, 21, 19, 20, 19, 20, 20};
 static const uint8_t s_dig_lsb[10] = {2, 1, 1, 2, 1, 3, 2, 2, 2, 2};
 static const uint8_t s_dig_rsb[10] = {1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
 
+// Square root by Newton iteration, seeded by halving the exponent in place.
+// The toolchain's sqrtf() cannot be used: it reaches for an FPU that watch
+// apps do not get, so it runs in the emulator but faults on the watch. Four
+// iterations from that seed land within float precision (verified against
+// libm over the range the dial feeds it).
+static float prv_sqrt(float v) {
+  if (v <= 0.0f) {
+    return 0.0f;
+  }
+  union { float f; uint32_t i; } u = { .f = v };
+  u.i = (u.i >> 1) + (127u << 22);
+  float x = u.f;
+  for (int i = 0; i < 4; i++) {
+    x = 0.5f * (x + v / x);
+  }
+  return x;
+}
+
+static float prv_abs(float v) {
+  return v < 0.0f ? -v : v;
+}
+
 /**
  * Radius that leaves a constant radial gap C_NUM_GAP between the ink of an
  * hour number and the inner end of its tick.
@@ -202,10 +223,10 @@ static const uint8_t s_dig_rsb[10] = {1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
  */
 static float prv_num_radius(float deg, float half_w_px) {
   int32_t ta = DEG_TO_TRIGANGLE(deg);
-  float tx = fabsf((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
-  float ty = fabsf((float)cos_lookup(ta) / TRIG_MAX_RATIO) / HOUR_INK_HALF_H;
+  float tx = prv_abs((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
+  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / HOUR_INK_HALF_H;
   float tx2 = tx * tx, ty2 = ty * ty;
-  float r = 1.0f / sqrtf(sqrtf(tx2 * tx2 + ty2 * ty2));
+  float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
   return R_TICK_INNER - C_NUM_GAP - r / s_scale;
 }
 
@@ -253,6 +274,11 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   // Drawn left aligned from a box placed by hand: centered alignment centers
   // the advance width, which for a lopsided digit like "5" (3 px of bearing
   // on the left, none on the right) puts the ink 1.5 px off the anchor.
+  // The box gets a screen of slack rather than hugging the advance width: the
+  // metrics below are measured in the emulator, and a firmware whose font cut
+  // is a pixel wider would leave the text without room, putting the layout
+  // engine on a run of digits it cannot break. Left aligned, the extra width
+  // costs nothing and off-screen parts of the box are free.
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", disp);
   int16_t adv = 0;
@@ -264,7 +290,7 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   int16_t ink_r = adv - s_dig_rsb[(int)c[-1] - '0'];
   GPoint np = prv_rot(0, -prv_num_radius(a, (ink_r - ink_l) / 2.0f), a);
   GRect box = GRect(np.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f),
-                    np.y - HOUR_FONT_DY, adv + 2, HOUR_FONT_DY * 2 + 10);
+                    np.y - HOUR_FONT_DY, s_w, HOUR_FONT_DY * 2 + 10);
   graphics_context_set_text_color(ctx, GColorWhite);
   graphics_draw_text(ctx, buf, s_hour_font, box, GTextOverflowModeFill,
                      GTextAlignmentLeft, NULL);
