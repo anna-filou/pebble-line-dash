@@ -44,25 +44,23 @@
 #define REF_H 176.0f
 #endif
 #define C_RADIUS 180.0f     // offset of the scale rotation center
-#define C_HOUR_LEN 30.0f    // long tick length
-#define C_HOUR_SLEN 20.0f   // short tick length
+#define C_HOUR_LEN 22.0f    // full-hour mark, both styles
+#define C_HOUR_SLEN 14.0f   // half-hour mark, both styles
 #define C_HOUR_W 6.5f       // tick width
 #define C_HAND_W 6.0f       // needle hand width
 #define C_HAND_FULL_W 8.0f  // full-length hand width (reads thinner on e-paper, so heavier)
 #define C_NUM_SIZE 22.0f    // minute circle radius
 
 // Fine tick style: every mark becomes a thin bar and the length alone codes
-// the 60 / 30 / 10 / 1 minute steps, for a more technical scale. Shorter than
-// the classic marks throughout — the numbers and the hand tip follow the hour
-// length (see prv_hour_len()), so they move out with it.
+// the 60 / 30 / 10 / 1 minute steps, for a more technical scale. Both styles
+// share the hour and half-hour lengths above, so they differ in weight and in
+// what sits at the 10-minute step, not in how far the scale reaches.
 // At the scale radius one minute is only 2.3 px of arc, so the single-minute
 // marks have to stay hairlines to read as a ruler instead of a grey band.
 #define C_FINE_W 3.0f          // bar width, hour to 10-minute marks
 #define C_FINE_MIN_W 1.0f      // single-minute hairline
-#define C_FINE_HOUR_LEN 22.0f  // full-hour bar
-#define C_FINE_HALF_LEN 14.0f  // half-hour bar
-#define C_FINE_TEN_LEN 9.0f    // 10-minute bar
-#define C_FINE_MIN_LEN 5.0f    // single-minute bar
+#define C_FINE_TEN_LEN 9.0f    // 10-minute bar, where classic puts a dot
+#define C_FINE_MIN_LEN 5.0f    // single-minute bar, fine only
 
 // Date pill overlay (wrist shake), port of drawOverlayPill()/drawDateOverlay().
 // Slides in from the top like a system notification and back out on timeout.
@@ -103,7 +101,8 @@
 #define C_MARK_MID (C_RADIUS + 66.0f)  // scale circle the marks hang from
 #define C_NUM_GAP 14.0f                // radial gap from the number to the tick
 #define R_MINC (C_RADIUS - 54.0f)      // minute circle radius
-#define C_HAND_CLEAR 15.0f             // hand tip reach past the outer tick end
+#define R_TICK_INNER (C_MARK_MID - C_HOUR_LEN)  // inner end of the hour mark
+#define C_HAND_CLEAR 15.0f             // hand tip reach past the scale line
 
 // Typography: hour numbers in system Bitham (Gotham); the minute digits in
 // bundled Montserrat SemiBold (SIL OFL, the closest free relative) because
@@ -254,17 +253,6 @@ static float prv_abs(float v) {
   return v < 0.0f ? -v : v;
 }
 
-// The two dial styles hang their hour mark off the same scale circle but at
-// different lengths, and the numbers and the hand tip follow that length:
-// the gap to the number and the reach of the tip stay the same either way.
-static float prv_hour_len(void) {
-  return s_fine_ticks ? C_FINE_HOUR_LEN : C_HOUR_LEN;
-}
-
-static float prv_tick_inner(void) {
-  return C_MARK_MID - prv_hour_len();
-}
-
 // Where the needle ends: on the scale circle itself, or clear of the marks.
 static float prv_hand_tip(void) {
   return s_hand_mode == HAND_SCALE
@@ -291,7 +279,7 @@ static float prv_num_radius(float deg, float half_w_px) {
   float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / HOUR_INK_HALF_H;
   float tx2 = tx * tx, ty2 = ty * ty;
   float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
-  return prv_tick_inner() - C_NUM_GAP - r / s_scale;
+  return R_TICK_INNER - C_NUM_GAP - r / s_scale;
 }
 
 // One mark of the scale: a stroke of `len` centered on C_MARK_MID at `deg`.
@@ -331,8 +319,8 @@ static void prv_draw_hour(GContext *ctx, int raw) {
         prv_draw_mark(ctx, a + m * 0.5f, C_FINE_MIN_LEN, C_FINE_MIN_W);
       }
     }
-    prv_draw_mark(ctx, a, C_FINE_HOUR_LEN, C_FINE_W);
-    prv_draw_mark(ctx, a + 15, C_FINE_HALF_LEN, C_FINE_W);
+    prv_draw_mark(ctx, a, C_HOUR_LEN, C_FINE_W);
+    prv_draw_mark(ctx, a + 15, C_HOUR_SLEN, C_FINE_W);
     for (unsigned i = 0; i < 4; i++) {
       prv_draw_mark(ctx, a + mark_offsets[i], C_FINE_TEN_LEN, C_FINE_W);
     }

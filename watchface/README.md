@@ -16,12 +16,13 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
 - **Fine ticks** — draw the scale as thin bars for a more technical look
   (default off): a bar every single minute, with the full hour, the half hour
   and the 10-minute steps told apart by length alone instead of by thick marks
-  and round dots. The bars are shorter than the classic marks throughout, and
-  the hour numbers and the hand tip follow the hour bar outwards. One minute is
-  only 2.3 px of arc at the scale radius, so the single-minute bars are drawn
-  as hairlines; they cost no measurable render time, as thin lines are cheaper
-  than the antialiased pills and dots they replace and off-screen marks are
-  dropped before drawing.
+  and round dots. Both styles reach equally far — they share the hour and
+  half-hour lengths and differ in weight and in what sits at the 10-minute
+  step — so switching between them leaves the hour numbers where they are.
+  One minute is only 2.3 px of arc at the scale radius, so the single-minute
+  bars are drawn as hairlines; they cost no measurable render time, as thin
+  lines are cheaper than the antialiased pills and dots they replace and
+  off-screen marks are dropped before drawing.
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Colon before the minute** — default on. Off, the circle shows the bare
   minute in a larger cut: 21 px tall against 18 with the colon, still under the
