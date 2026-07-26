@@ -24,7 +24,8 @@
       "ACCENT_COLOR",
       "PILL_BATTERY",
       "FINE_TICKS",
-      "SHAKE_PILL"
+      "SHAKE_PILL",
+      "MINUTE_COLON"
     ],
     "resources": {
       "media": [
@@ -33,6 +34,16 @@
           "name": "FONT_MONTSERRAT_25",
           "file": "fonts/Montserrat-SemiBold.ttf",
           "characterRegex": "[0-9:]",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONTSERRAT_30",
+          "file": "fonts/Montserrat-SemiBold.ttf",
+          "characterRegex": "[0-9]",
           "targetPlatforms": [
             "emery",
             "gabbro"

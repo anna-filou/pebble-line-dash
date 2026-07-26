@@ -35,6 +35,13 @@ module.exports = [
       },
       {
         "type": "toggle",
+        "messageKey": "MINUTE_COLON",
+        "label": "Colon before the minute",
+        "description": "Off: the circle shows the bare minute, set in larger type since it has the room to itself.",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
         "messageKey": "HAND_STYLE",
         "label": "Full-length hand",
         "description": "On: the hand runs across the whole dial. Off: it ends in a fine needle tip past the hour marks.",

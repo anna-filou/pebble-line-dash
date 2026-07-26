@@ -103,7 +103,7 @@
 
 // Typography: hour numbers in system Bitham (Gotham); the minute digits in
 // bundled Montserrat SemiBold (SIL OFL, the closest free relative) because
-// Bitham has no cut small enough for the minute-to-hour ratio (~0.7).
+// Bitham has no cut small enough to keep the minute under the hour.
 // DY places the visual glyph center on the anchor (measured in the emulator);
 // DX compensates the colon: advance-width centering puts the ink ~2 px left.
 // Both platforms now render at the same scale, so they share one set of cuts.
@@ -113,6 +113,13 @@
 #define MIN_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_25
 #define MIN_FONT_DY 16
 #define MIN_FONT_DX 1
+// Without the colon the two digits have the circle to themselves and take a
+// larger cut: 21 px tall against the hour's 24, so the minute still reads as
+// the smaller of the two, and it is the circle that sets the ceiling — at 30
+// the widest minutes ("44", "59") clear the ring by barely a pixel. DY
+// measured the same way as the others.
+#define MIN_BARE_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_30
+#define MIN_BARE_DY 19
 #define PILL_SMALL_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P24
 #define PILL_SMALL_DY 15
 #define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
@@ -125,10 +132,12 @@
 #define PERSIST_KEY_PILL_BATTERY 4
 #define PERSIST_KEY_FINE_TICKS 5
 #define PERSIST_KEY_SHAKE_PILL 6
+#define PERSIST_KEY_MINUTE_COLON 7
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
-static GFont s_hour_font, s_min_font, s_pill_small_font, s_pill_big_font;
+static GFont s_hour_font, s_min_font, s_min_bare_font;
+static GFont s_pill_small_font, s_pill_big_font;
 
 static enum { PILL_HIDDEN, PILL_IN, PILL_SHOWN, PILL_OUT } s_pill_state;
 static AppTimer *s_pill_timer;
@@ -144,6 +153,7 @@ static bool s_charge_dismissed; // gauge shaken away for this charging session
 
 static bool s_hand_full;     // true = hand across the whole dial, false = needle tip
 static bool s_show_minute;   // draw the minute circle at all
+static bool s_minute_colon; // prefix the minute with a colon, smaller type
 static bool s_pill_battery;  // enable the battery page
 static bool s_shake_pill;    // let a wrist shake bring the pill up at all
 static time_t s_last_tap;    // for spotting sustained motion
@@ -368,10 +378,12 @@ static void prv_draw_minute_circle(GContext *ctx) {
   time_t t = time(NULL);
   struct tm *lt = localtime(&t);
   char buf[6];
-  snprintf(buf, sizeof(buf), ":%02d", lt->tm_min);
+  snprintf(buf, sizeof(buf), s_minute_colon ? ":%02d" : "%02d", lt->tm_min);
   graphics_context_set_text_color(ctx, GColorWhite);
-  GPoint tc = GPoint(mc.x + MIN_FONT_DX, mc.y);
-  prv_draw_text_centered(ctx, buf, s_min_font, tc, MIN_FONT_DY);
+  // The colon is what needs the nudge; the bare digits center on their own
+  GPoint tc = GPoint(mc.x + (s_minute_colon ? MIN_FONT_DX : 0), mc.y);
+  prv_draw_text_centered(ctx, buf, s_minute_colon ? s_min_font : s_min_bare_font,
+                         tc, s_minute_colon ? MIN_FONT_DY : MIN_BARE_DY);
 }
 
 // Uppercases in place, including UTF-8 Latin-1-supplement letters (ä→Ä …),
@@ -818,6 +830,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_bool(PERSIST_KEY_PILL_BATTERY, s_pill_battery);
   }
 
+  t = dict_find(iter, MESSAGE_KEY_MINUTE_COLON);
+  if (t) {
+    s_minute_colon = prv_tuple_int(t) != 0;
+    persist_write_bool(PERSIST_KEY_MINUTE_COLON, s_minute_colon);
+  }
+
   t = dict_find(iter, MESSAGE_KEY_SHAKE_PILL);
   if (t) {
     s_shake_pill = prv_tuple_int(t) != 0;
@@ -852,6 +870,7 @@ static void prv_window_load(Window *window) {
   window_set_background_color(window, GColorBlack);
   s_hour_font = fonts_get_system_font(HOUR_FONT_KEY);
   s_min_font = fonts_load_custom_font(resource_get_handle(MIN_FONT_RES));
+  s_min_bare_font = fonts_load_custom_font(resource_get_handle(MIN_BARE_FONT_RES));
   s_pill_small_font = fonts_load_custom_font(resource_get_handle(PILL_SMALL_FONT_RES));
   s_pill_big_font = fonts_load_custom_font(resource_get_handle(PILL_BIG_FONT_RES));
   prv_build_hand_path();
@@ -880,6 +899,7 @@ static void prv_window_unload(Window *window) {
   layer_destroy(s_pill_layer);
   layer_destroy(s_dial_layer);
   fonts_unload_custom_font(s_min_font);
+  fonts_unload_custom_font(s_min_bare_font);
   fonts_unload_custom_font(s_pill_small_font);
   fonts_unload_custom_font(s_pill_big_font);
   gpath_destroy(s_hand_path);
@@ -896,6 +916,8 @@ static void prv_init(void) {
   s_fine_ticks = persist_read_bool(PERSIST_KEY_FINE_TICKS);
   s_shake_pill = persist_exists(PERSIST_KEY_SHAKE_PILL)
       ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
+  s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)
+      ? persist_read_bool(PERSIST_KEY_MINUTE_COLON) : true;
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 
