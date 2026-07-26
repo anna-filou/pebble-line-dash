@@ -58,6 +58,13 @@ module.exports = [
       },
       {
         "type": "toggle",
+        "messageKey": "SHAKE_PILL",
+        "label": "Show on shake",
+        "description": "Bring the date pill up with a flick of the wrist. Sustained motion like cycling is filtered out either way; turn this off to keep the pill down completely. The battery gauge on the charger is not affected.",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
         "messageKey": "PILL_BATTERY",
         "label": "Battery on second shake",
         "description": "Shake again while the date pill is up and it turns into a battery gauge. Also shown by itself while the watch is on the charger.",

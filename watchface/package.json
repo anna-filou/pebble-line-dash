@@ -23,7 +23,8 @@
       "HAND_STYLE",
       "ACCENT_COLOR",
       "PILL_BATTERY",
-      "FINE_TICKS"
+      "FINE_TICKS",
+      "SHAKE_PILL"
     ],
     "resources": {
       "media": [

@@ -25,6 +25,17 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Full-length hand** — on: the hand runs across the whole dial; off (default): it ends in a fine needle tip past the hour marks.
 - **Accent color** — color of the hand and the minute circle (default red).
+- **Show on shake** — let a flick of the wrist bring the date pill up (default
+  on). Sustained motion is filtered out regardless of this setting: four taps
+  less than 20 s apart count as cycling or running rather than a glance, and
+  the pill leaves. It comes back only after a full minute without a tap, so
+  waiting at a junction does not hand it back for the next stretch of road —
+  the two spans differ on purpose, a minute as the burst window would mistake
+  four glances spread over minutes for a ride. (The tap service has no
+  sensitivity to turn down, and sampling the accelerometer instead would keep
+  it awake and cost battery.) Turning the setting off keeps the pill down for
+  good; the gauge still comes up by itself on the charger, but then no shake
+  dismisses it either.
 - **Battery on second shake** — shake again while the date pill is up and it
   turns into a battery gauge: same shell, the level sweeps in from the left,
   green above 50 %, yellow above 20 %, red below, with a bolt while charging

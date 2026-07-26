@@ -30,7 +30,7 @@ address after all; an alias solves that too.
 
 ## Description
 
-Max 1600 characters; this is 1112.
+Max 1600 characters; this is 1200.
 
 ```
 Line Dash puts the hour on a scale that rolls past a fixed hand, instead of
@@ -47,8 +47,9 @@ heading.
   from the left, green above 50%, yellow above 20%, red below
 - On the charger the gauge comes up by itself and stays, tracking the level as
   it climbs, with a bolt while charging
-- Settings: classic or fine all-bar ticks, minute circle on/off, needle or
-  full-length hand, accent color, battery page on/off
+- Cycling and running are filtered out, so the pill stays down while you move
+- Settings: classic or fine all-bar ticks, shake and battery page on/off,
+  minute circle on/off, needle or full-length hand, accent color
 
 Drawn natively for the Pebble Time 2 and Round 2 displays — identical stroke
 weights on both, with the round display showing more of the dial rather than a

@@ -80,6 +80,19 @@
 #define C_BOLT_H 22.0f
 #define C_BOLT_GAP 6.0f       // space between the bolt and the percentage
 
+// Cycling and running keep the tap sensor firing, and every hit would bring
+// the pill back. A wrist turned to check the time comes in ones and twos with
+// quiet around it, so SHAKE_BURST_N taps spaced under SHAKE_BURST_S count as
+// sustained motion and the pill leaves. The limit sits above the two or three
+// taps that walking the pill through its pages takes.
+// Coming back out of that takes a longer calm, SHAKE_RELEASE_S: waiting at a
+// junction should not hand the pill back for the next stretch of road, while
+// four glances spread over minutes must not be mistaken for riding either —
+// which is why the two spans are separate.
+#define SHAKE_BURST_S 20
+#define SHAKE_BURST_N 4
+#define SHAKE_RELEASE_S 60
+
 // Element radii relative to C_RADIUS: the offsets fix each element's position
 // on screen, so C_RADIUS alone controls the curvature (field of view) of the
 // scale — smaller radius = stronger curvature = more hours visible.
@@ -111,6 +124,7 @@
 #define PERSIST_KEY_SHOW_MINUTE 3
 #define PERSIST_KEY_PILL_BATTERY 4
 #define PERSIST_KEY_FINE_TICKS 5
+#define PERSIST_KEY_SHAKE_PILL 6
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
@@ -131,6 +145,10 @@ static bool s_charge_dismissed; // gauge shaken away for this charging session
 static bool s_hand_full;     // true = hand across the whole dial, false = needle tip
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_pill_battery;  // enable the battery page
+static bool s_shake_pill;    // let a wrist shake bring the pill up at all
+static time_t s_last_tap;    // for spotting sustained motion
+static uint8_t s_tap_run;    // taps so far inside the burst window
+static bool s_shake_muted;   // sustained motion seen, waiting for calm
 static bool s_fine_ticks;    // true = thin bars throughout, false = pills and dots
 static GColor s_accent;      // hand and minute circle color
 
@@ -655,6 +673,32 @@ static void prv_pill_arm_timer(void) {
 }
 
 static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
+  if (!s_shake_pill) {
+    return;
+  }
+  // Sustained motion (cycling, running) rather than a glance at the wrist:
+  // drop the pill and keep it down until the wrist truly settles. Every tap
+  // pushes that calm out, so the mute holds for as long as the ride does. The
+  // resting gauge on the charger is left alone — nothing is shaking there, and
+  // it is meant to stay up.
+  time_t now = time(NULL);
+  time_t gap = now - s_last_tap;
+  s_last_tap = now;
+  if (s_shake_muted) {
+    if (gap < SHAKE_RELEASE_S) {
+      return;
+    }
+    s_shake_muted = false;
+    s_tap_run = 1;
+  } else {
+    s_tap_run = (gap <= SHAKE_BURST_S) ? s_tap_run + 1 : 1;
+    if (s_tap_run >= SHAKE_BURST_N && !prv_gauge_resting()) {
+      s_shake_muted = true;
+      prv_pill_close();
+      return;
+    }
+  }
+
   if (prv_pill_open()) {
     prv_pill_arm_timer();
     return;
@@ -774,6 +818,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_bool(PERSIST_KEY_PILL_BATTERY, s_pill_battery);
   }
 
+  t = dict_find(iter, MESSAGE_KEY_SHAKE_PILL);
+  if (t) {
+    s_shake_pill = prv_tuple_int(t) != 0;
+    persist_write_bool(PERSIST_KEY_SHAKE_PILL, s_shake_pill);
+  }
+
   t = dict_find(iter, MESSAGE_KEY_FINE_TICKS);
   if (t) {
     s_fine_ticks = prv_tuple_int(t) != 0;
@@ -844,6 +894,8 @@ static void prv_init(void) {
   s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)
       ? persist_read_bool(PERSIST_KEY_PILL_BATTERY) : true;
   s_fine_ticks = persist_read_bool(PERSIST_KEY_FINE_TICKS);
+  s_shake_pill = persist_exists(PERSIST_KEY_SHAKE_PILL)
+      ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 
