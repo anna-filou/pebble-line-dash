@@ -14,9 +14,10 @@ pebble install --emulator emery   # or: gabbro
 Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
 
 - **Fine ticks** — draw the scale as thin bars for a more technical look
-  (default off): a bar every single minute, with the full hour, the half hour
-  and the 10-minute steps told apart by length alone instead of by thick marks
-  and round dots. Both styles reach equally far — they share the hour and
+  (default on): a bar every single minute, with the full hour, the half hour
+  and the 10-minute steps told apart by length alone. Turn it off for the
+  thicker marks with round dots every ten minutes that the dial started out
+  with. Both styles reach equally far — they share the hour and
   half-hour lengths and differ in weight and in what sits at the 10-minute
   step — so switching between them leaves the hour numbers where they are.
   One minute is only 2.3 px of arc at the scale radius, so the single-minute

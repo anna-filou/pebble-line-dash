@@ -928,7 +928,8 @@ static void prv_init(void) {
       ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
   s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)
       ? persist_read_bool(PERSIST_KEY_PILL_BATTERY) : true;
-  s_fine_ticks = persist_read_bool(PERSIST_KEY_FINE_TICKS);
+  s_fine_ticks = persist_exists(PERSIST_KEY_FINE_TICKS)
+      ? persist_read_bool(PERSIST_KEY_FINE_TICKS) : true;
   s_shake_pill = persist_exists(PERSIST_KEY_SHAKE_PILL)
       ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
   s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)

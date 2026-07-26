@@ -14,8 +14,8 @@ module.exports = [
         "type": "toggle",
         "messageKey": "FINE_TICKS",
         "label": "Fine ticks",
-        "description": "Draw the scale as thin bars, with hour, half hour and 10 minutes told apart by length alone, instead of thick marks and round dots.",
-        "defaultValue": false
+        "description": "Draw the scale as thin bars, with hour, half hour, 10 minutes and single minutes told apart by length alone. Off: thicker marks with round dots every ten minutes, as the dial started out.",
+        "defaultValue": true
       }
     ]
   },

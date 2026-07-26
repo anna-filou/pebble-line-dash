@@ -30,7 +30,7 @@ address after all; an alias solves that too.
 
 ## Description
 
-Max 1600 characters; this is 1200.
+Max 1600 characters; this is 1237.
 
 ```
 Line Dash puts the hour on a scale that rolls past a fixed hand, instead of
@@ -38,8 +38,8 @@ hands sweeping a static face. The current hour sits under the tip, the hours
 ahead curve away — you read the time at a glance and see where the day is
 heading.
 
-- Rolling hour scale: round-capped ticks at the hour and half hour, dots every
-  ten minutes
+- Rolling hour scale, ruled down to the single minute: thin bars told apart by
+  length at the hour, half hour and ten minutes
 - The digital minute rides in a circle on the hand
 - A wrist shake brings up a pill with the weekday and date, in the language
   the watch is set to
@@ -48,8 +48,8 @@ heading.
 - On the charger the gauge comes up by itself and stays, tracking the level as
   it climbs, with a bolt while charging
 - Cycling and running are filtered out, so the pill stays down while you move
-- Settings: classic or fine all-bar ticks, shake and battery page on/off,
-  minute circle on/off, needle or full-length hand, accent color
+- Settings: fine or classic marks, shake and battery page on/off, minute
+  circle with or without its colon, three hand lengths, accent color
 
 Drawn natively for the Pebble Time 2 and Round 2 displays — identical stroke
 weights on both, with the round display showing more of the dial rather than a
