@@ -97,7 +97,10 @@
 // Element radii relative to C_RADIUS: the offsets fix each element's position
 // on screen, so C_RADIUS alone controls the curvature (field of view) of the
 // scale — smaller radius = stronger curvature = more hours visible.
-#define C_MARK_MID (C_RADIUS + 51.0f)  // scale circle the centered marks sit on
+// The marks hang inside this circle, so it is their outer edge. It sits where
+// the old centered marks reached to, which puts the scale back out at the rim
+// it used to occupy.
+#define C_MARK_MID (C_RADIUS + 66.0f)  // scale circle the marks hang from
 #define C_NUM_GAP 14.0f                // radial gap from the number to the tick
 #define R_MINC (C_RADIUS - 54.0f)      // minute circle radius
 #define C_HAND_CLEAR 15.0f             // hand tip reach past the outer tick end
