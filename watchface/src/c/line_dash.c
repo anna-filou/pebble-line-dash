@@ -11,8 +11,9 @@
  * it spans 120 degrees of scale while the display shows less than half of it,
  * so prv_draw_mark() drops the marks that land off screen. All design
  * constants are in Bangle.js reference units (176 px screen) and scaled by
- * `s_scale` at runtime. Ticks and dots are centered on the scale circle
- * `C_MARK_MID` and drawn as round-capped strokes (pill shape).
+ * `s_scale` at runtime. Every mark hangs inside the scale circle `C_MARK_MID`
+ * with its outer end on that line, so the marks share one edge and the scale
+ * reads as a ruler; they are round-capped strokes (pill shape).
  *
  * Overlay: a pill on its own layer slides in from the top on a wrist shake and
  * leaves again on a timeout, showing the localized date. A second shake morphs
@@ -45,10 +46,9 @@
 #define C_RADIUS 180.0f     // offset of the scale rotation center
 #define C_HOUR_LEN 30.0f    // long tick length
 #define C_HOUR_SLEN 20.0f   // short tick length
-#define C_HOUR_W 8.0f       // tick width
+#define C_HOUR_W 6.5f       // tick width
 #define C_HAND_W 6.0f       // needle hand width
 #define C_HAND_FULL_W 8.0f  // full-length hand width (reads thinner on e-paper, so heavier)
-#define C_HOUR_RAD 4.0f     // dot radius
 #define C_NUM_SIZE 22.0f    // minute circle radius
 
 // Fine tick style: every mark becomes a thin bar and the length alone codes
@@ -259,14 +259,14 @@ static float prv_hour_len(void) {
 }
 
 static float prv_tick_inner(void) {
-  return C_MARK_MID - prv_hour_len() / 2;
+  return C_MARK_MID - prv_hour_len();
 }
 
 // Where the needle ends: on the scale circle itself, or clear of the marks.
 static float prv_hand_tip(void) {
   return s_hand_mode == HAND_SCALE
       ? C_MARK_MID
-      : C_MARK_MID + prv_hour_len() / 2 + C_HAND_CLEAR;
+      : C_MARK_MID + C_HAND_CLEAR;
 }
 
 /**
@@ -297,9 +297,8 @@ static float prv_num_radius(float deg, float half_w_px) {
 // display are dropped here — with the single-minute ruler most of the drawn
 // hour neighborhood falls outside it.
 static void prv_draw_mark(GContext *ctx, float deg, float len, float width) {
-  float half = len / 2 - width / 2;
-  GPoint a = prv_rot(0, -(C_MARK_MID - half), deg);
-  GPoint b = prv_rot(0, -(C_MARK_MID + half), deg);
+  GPoint a = prv_rot(0, -(C_MARK_MID - len + width / 2), deg);
+  GPoint b = prv_rot(0, -(C_MARK_MID - width / 2), deg);
   int16_t m = (int16_t)(width * s_scale) + 1;
   if ((a.x < -m && b.x < -m) || (a.x > s_w + m && b.x > s_w + m) ||
       (a.y < -m && b.y < -m) || (a.y > s_h + m && b.y > s_h + m)) {
@@ -338,10 +337,14 @@ static void prv_draw_hour(GContext *ctx, int raw) {
     // Long pill at the full hour, short one at the half hour, dots between
     prv_draw_mark(ctx, a, C_HOUR_LEN, C_HOUR_W);
     prv_draw_mark(ctx, a + 15, C_HOUR_SLEN, C_HOUR_W);
+    // A filled circle spans 2r+1 px, so derive the radius from the stroke
+    // width instead of carrying a second constant: rounding a separate one
+    // independently left the dots two pixels fatter than the pills.
     graphics_context_set_fill_color(ctx, GColorWhite);
+    uint16_t dot_r = (uint16_t)((C_HOUR_W * s_scale - 1.0f) / 2.0f + 0.5f);
     for (unsigned i = 0; i < 4; i++) {
-      GPoint p = prv_rot(0, -C_MARK_MID, a + mark_offsets[i]);
-      graphics_fill_circle(ctx, p, (uint16_t)(C_HOUR_RAD * s_scale + 0.5f));
+      GPoint p = prv_rot(0, -(C_MARK_MID - C_HOUR_W / 2), a + mark_offsets[i]);
+      graphics_fill_circle(ctx, p, dot_r);
     }
   }
 
