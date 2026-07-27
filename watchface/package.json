@@ -31,60 +31,549 @@
     "resources": {
       "media": [
         {
-          "type": "font",
-          "name": "FONT_JOST_34",
-          "file": "fonts/Jost-Medium.ttf",
-          "characterRegex": "[0-9]",
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_0",
+          "file": "images/digit_34_0.png",
           "targetPlatforms": [
             "emery",
             "gabbro"
           ]
         },
         {
-          "type": "font",
-          "name": "FONT_JOST_80",
-          "file": "fonts/Jost-Medium.ttf",
-          "characterRegex": "[0-9]",
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_1",
+          "file": "images/digit_34_1.png",
           "targetPlatforms": [
             "emery",
             "gabbro"
           ]
         },
         {
-          "type": "font",
-          "name": "FONT_JOST_48",
-          "file": "fonts/Jost-Medium.ttf",
-          "characterRegex": "[0-9]",
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_2",
+          "file": "images/digit_34_2.png",
           "targetPlatforms": [
             "emery",
             "gabbro"
           ]
         },
         {
-          "type": "font",
-          "name": "FONT_JOST_60",
-          "file": "fonts/Jost-Medium.ttf",
-          "characterRegex": "[0-9]",
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_3",
+          "file": "images/digit_34_3.png",
           "targetPlatforms": [
             "emery",
             "gabbro"
           ]
         },
         {
-          "type": "font",
-          "name": "FONT_JOST_25",
-          "file": "fonts/Jost-Medium.ttf",
-          "characterRegex": "[0-9:]",
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_4",
+          "file": "images/digit_34_4.png",
           "targetPlatforms": [
             "emery",
             "gabbro"
           ]
         },
         {
-          "type": "font",
-          "name": "FONT_JOST_30",
-          "file": "fonts/Jost-Medium.ttf",
-          "characterRegex": "[0-9]",
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_5",
+          "file": "images/digit_34_5.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_6",
+          "file": "images/digit_34_6.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_7",
+          "file": "images/digit_34_7.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_8",
+          "file": "images/digit_34_8.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_34_9",
+          "file": "images/digit_34_9.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_0",
+          "file": "images/digit_48_0.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_1",
+          "file": "images/digit_48_1.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_2",
+          "file": "images/digit_48_2.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_3",
+          "file": "images/digit_48_3.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_4",
+          "file": "images/digit_48_4.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_5",
+          "file": "images/digit_48_5.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_6",
+          "file": "images/digit_48_6.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_7",
+          "file": "images/digit_48_7.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_8",
+          "file": "images/digit_48_8.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_48_9",
+          "file": "images/digit_48_9.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_0",
+          "file": "images/digit_60_0.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_1",
+          "file": "images/digit_60_1.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_2",
+          "file": "images/digit_60_2.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_3",
+          "file": "images/digit_60_3.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_4",
+          "file": "images/digit_60_4.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_5",
+          "file": "images/digit_60_5.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_6",
+          "file": "images/digit_60_6.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_7",
+          "file": "images/digit_60_7.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_8",
+          "file": "images/digit_60_8.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_60_9",
+          "file": "images/digit_60_9.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_0",
+          "file": "images/digit_80_0.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_1",
+          "file": "images/digit_80_1.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_2",
+          "file": "images/digit_80_2.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_3",
+          "file": "images/digit_80_3.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_4",
+          "file": "images/digit_80_4.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_5",
+          "file": "images/digit_80_5.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_6",
+          "file": "images/digit_80_6.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_7",
+          "file": "images/digit_80_7.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_8",
+          "file": "images/digit_80_8.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_80_9",
+          "file": "images/digit_80_9.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_0",
+          "file": "images/digit_25_0.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_1",
+          "file": "images/digit_25_1.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_2",
+          "file": "images/digit_25_2.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_3",
+          "file": "images/digit_25_3.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_4",
+          "file": "images/digit_25_4.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_5",
+          "file": "images/digit_25_5.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_6",
+          "file": "images/digit_25_6.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_7",
+          "file": "images/digit_25_7.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_8",
+          "file": "images/digit_25_8.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_9",
+          "file": "images/digit_25_9.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_25_10",
+          "file": "images/digit_25_10.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_0",
+          "file": "images/digit_30_0.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_1",
+          "file": "images/digit_30_1.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_2",
+          "file": "images/digit_30_2.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_3",
+          "file": "images/digit_30_3.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_4",
+          "file": "images/digit_30_4.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_5",
+          "file": "images/digit_30_5.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_6",
+          "file": "images/digit_30_6.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_7",
+          "file": "images/digit_30_7.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_8",
+          "file": "images/digit_30_8.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DIGIT_30_9",
+          "file": "images/digit_30_9.png",
           "targetPlatforms": [
             "emery",
             "gabbro"

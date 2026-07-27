@@ -14,9 +14,56 @@ pebble install --emulator emery   # or: gabbro
 The dial — hour numbers and the digital minute — is set in **Jost Medium**, a
 geometric sans in the line of the system Bitham the watchface started out with,
 but one weight lighter so the numbers do not outweigh a scale drawn in
-hairlines. The digit metrics in `line_dash.c` (`s_dig_adv` / `s_dig_lsb` /
-`s_dig_rsb`) are measured from emulator renders; the same procedure reproduces
-the old Bitham table exactly, which is how it was checked.
+hairlines.
+
+The **dial numbers do not go through the font system at all**. Pebble's font
+pipeline rasters every glyph to 1 bpp — `fontgen.py` loads them with
+`FT_LOAD_MONOCHROME | FT_LOAD_TARGET_MONO` and there is no switch — so text on
+the watch has hard edges, and at 24 px a geometric face is mostly curves.
+`tools/make_digit_bitmaps.py` therefore rasters the same Jost outlines in
+greyscale, quantises the coverage to the four levels the display can show (it
+carries 2 bits per channel) and writes one image per glyph and cut, plus the
+metric tables the drawing code reads. The glyphs are white with an alpha ramp
+rather than white pre-mixed against black, and go down through `GCompOpSet`, so
+nothing boxes them in where they meet more than the background.
+
+It is not a different typeface and not a heavier one: measured on the
+framebuffer, the ink mass of "10" comes out 318.6 against 321 for the 1-bit
+version, a difference of 0.7 %. Only the edges change.
+
+Six cuts are generated: four for the hours (34 / 48 / 60 / 80 ppem) and two for
+the minute in the circle (25 with the colon at index 10, 30 without it). Only
+the cut in use is resident — `prv_apply_hour_cut()` and
+`prv_apply_minute_cut()` swap the images with the setting — which is about 6 KB
+at the largest hour size. Both functions replaced a font load, so the resource
+pack came out a shade *smaller* than it was with the six Jost cuts.
+
+The glyphs go down from a pen rather than through the layout engine: what has
+to sit on the anchor is the ink box, and centring the advance width instead
+would put a lopsided digit a pixel and a half off. That also retired the
+hand-measured nudge the minute needed for its colon.
+
+Two details decide whether the numbers sit square in their space, and both cost
+a pixel when they are wrong:
+
+- **The cap height is fitted to the pixel grid.** Jost's cap is 0.7 em, so at a
+  cut that is not a multiple of 10 ppem it lands between two rows — at 25 ppem
+  the flat digits came out with a 50 % top row against a solid baseline, and
+  the minute visibly sat low in its circle. The generator squeezes the outline
+  vertically onto the grid before rastering, which is what a hinted font would
+  do. It costs at most 3 % of the height (25 ppem; 0.8 % at 34, nothing at 30,
+  60 and 80, which are already aligned) and gives both edges back sharp. The
+  transform is vertical only, so widths and side bearings are untouched.
+- **Two horizontal lines, not one.** `BMP_CAP_*` is the flat digits' cap
+  height, the band the eye reads; `BMP_MID_*` is how far below the *highest*
+  ink of the set — which the round digits reach, overshooting the cap — the
+  middle of that band sits. Placing the glyphs against the first or halving the
+  second puts the run a row off whenever the cap height is odd, which is how
+  the bare minute ended up a pixel high before it was measured.
+
+The pill is still set from a font, and still 1-bit — it carries letters in
+every language the watch speaks, which is a different order of work from ten
+digits and a colon.
 
 The date pill stays on **Montserrat SemiBold**. Jost hangs its J a third of the
 cap height below the baseline, and the pill is the only place with letters in
@@ -26,6 +73,17 @@ J on the baseline, so the pill keeps its proportions.
 
 Both faces are SIL OFL; the license texts sit next to them in
 `resources/fonts/`.
+
+Regenerating the hour digits after a change to the face or the cut sizes — it
+rewrites `resources/images/` and prints the metric tables to paste into
+`line_dash.c`:
+
+```bash
+~/.local/share/pebble-sdk/SDKs/4.17/.venv/bin/python tools/make_digit_bitmaps.py
+```
+
+It needs the SDK's own interpreter for `freetype-py`. If a cut size changes,
+re-run the collision check behind the sizes as well — the ink boxes move.
 
 ## Settings
 
@@ -61,12 +119,16 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   goes past that to 56 px and turns the minute circle off to make the room;
   there the limit is the neighbouring hour instead. The minute circle setting
   is left alone by this and takes effect again as soon as the hours come back
-  down.
+  down. The simulation was re-run against the bitmap metrics: every cut still
+  clears, the tightest being the largest at 5.8 px from the circle and 11.9 px
+  from its neighbour.
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Colon before the minute** — default on. Off, the circle shows the bare
   minute in a larger cut: 21 px tall against 18 with the colon, still under the
-  24 px of the hour numbers. The circle sets that ceiling, not the hour — at
-  this size the widest minutes clear the ring by about a pixel.
+  24 px of the hour numbers. The circle sets that ceiling, not the hour. Walked
+  over all sixty minutes against the outermost covered pixel, both cuts clear
+  the ring by 1.6 px — the ink box alone would put the bare cut at 0.1, but a
+  digit does not fill its corners and it is the corner the box measures.
 - **Hand** — how far it reaches: a fine needle tip past the hour marks
   (default), the same needle stopping just short of the scale, or a bar across
   the whole dial. The short needle ends 4.5 units (5 px) inside the scale
