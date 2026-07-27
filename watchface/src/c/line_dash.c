@@ -13,7 +13,8 @@
  * constants are in Bangle.js reference units (176 px screen) and scaled by
  * `s_scale` at runtime. Every mark hangs inside the scale circle `C_MARK_MID`
  * with its outer end on that line, so the marks share one edge and the scale
- * reads as a ruler; they are round-capped strokes (pill shape).
+ * reads as a ruler. Most are round-capped strokes (pill shape); the hour and
+ * half hour of the fine scale are filled quads, for square ends.
  *
  * Overlay: a pill on its own layer slides in from the top on a wrist shake and
  * leaves again on a timeout, showing the localized date. A second shake morphs
@@ -51,16 +52,25 @@
 #define C_HAND_FULL_W 8.0f  // full-length hand width (reads thinner on e-paper, so heavier)
 #define C_NUM_SIZE 22.0f    // minute circle radius
 
-// Fine tick style: every mark becomes a thin bar and the length alone codes
-// the 60 / 30 / 10 / 1 minute steps, for a more technical scale. Both styles
-// share the hour and half-hour lengths above, so they differ in weight and in
-// what sits at the 10-minute step, not in how far the scale reaches.
-// At the scale radius one minute is only 2.3 px of arc, so the single-minute
-// marks have to stay hairlines to read as a ruler instead of a grey band.
-#define C_FINE_W 3.0f          // bar width, hour to 10-minute marks
-#define C_FINE_MIN_W 1.0f      // single-minute hairline
+// Fine tick style: the marks become bars coding the 60 / 30 / 10 minute steps,
+// for a more technical scale. Both styles share the hour and half-hour lengths
+// above, so they differ in what sits at the 10-minute step, not in how far the
+// scale reaches. Length alone does not carry the hour and half hour here — the
+// 10-minute bar is the finest mark on this scale, so those two also take the
+// weight of the needle, and they take it with square ends, drawn as filled
+// quads rather than as the round-capped strokes the rest of the dial uses.
+#define C_FINE_W 3.0f          // bar width, 10-minute marks
+#define C_FINE_HOUR_W 6.0f     // hour and half hour, at the needle weight
 #define C_FINE_TEN_LEN 9.0f    // 10-minute bar, where classic puts a dot
-#define C_FINE_MIN_LEN 5.0f    // single-minute bar, fine only
+
+// The fine scale subdivides the ten minutes with a dot at the 5-minute step.
+// It used to be ruled down to the single minute, but one minute is only 2.3 px
+// of arc at the scale radius, so those marks had to be hairlines — and a
+// hairline is below what the e-paper resolves cleanly, leaving a grey band
+// rather than a ruler. A dot every five minutes lands 11 px apart and keeps
+// the full stroke weight. The classic scale stops at ten minutes: it is the
+// quieter dial, and that is the whole of the difference between the two.
+#define C_DOT5_W 3.0f          // 5-minute dot, fine scale only
 
 // Date pill overlay (wrist shake), port of drawOverlayPill()/drawDateOverlay().
 // Slides in from the top like a system notification and back out on timeout.
@@ -106,6 +116,7 @@
 #define R_MINC (C_RADIUS - 54.0f)      // minute circle radius
 #define R_TICK_INNER (C_MARK_MID - C_HOUR_LEN)  // inner end of the hour mark
 #define C_HAND_CLEAR 15.0f             // hand tip reach past the scale line
+#define C_HAND_TIP_BACK 4.5f           // short hand stops this far inside it
 
 // Typography: the dial is set in bundled Jost Medium (SIL OFL) — a geometric
 // sans like the system Bitham it started out with, but a weight lighter, which
@@ -202,6 +213,10 @@ static GPoint s_rotc;       // scale rotation center for the current angle
 // Full-length hand polygon in scaled screen units, rotated via GPath
 static GPoint s_hand_points[4];
 static GPath *s_hand_path;
+
+// Square-ended scale bar, rewritten per mark and drawn through this one path
+static GPoint s_bar_points[4];
+static GPath *s_bar_path;
 
 // Charging bolt polygon, likewise in scaled screen units
 static GPoint s_bolt_points[6];
@@ -340,10 +355,13 @@ static float prv_abs(float v) {
   return v < 0.0f ? -v : v;
 }
 
-// Where the needle ends: on the scale circle itself, or clear of the marks.
+// Where the needle ends: just short of the scale circle, or clear of the
+// marks. The short tip stops C_HAND_TIP_BACK inside the circle rather than on
+// it, so the outer end of the mark it stands on stays visible and the hand
+// points at that mark instead of swallowing it.
 static float prv_hand_tip(void) {
   return s_hand_mode == HAND_SCALE
-      ? C_MARK_MID
+      ? C_MARK_MID - C_HAND_TIP_BACK
       : C_MARK_MID + C_HAND_CLEAR;
 }
 
@@ -372,8 +390,8 @@ static float prv_num_radius(float deg, float half_w_px) {
 // One mark of the scale: a stroke of `len` centered on C_MARK_MID at `deg`.
 // The endpoints are inset by the cap radius, so the visual length of the
 // round-capped stroke comes out as `len` whatever the width. Marks off the
-// display are dropped here — with the single-minute ruler most of the drawn
-// hour neighborhood falls outside it.
+// display are dropped here — the drawn hour neighborhood spans 120 degrees of
+// scale and the display shows less than half of it.
 static void prv_draw_mark(GContext *ctx, float deg, float len, float width) {
   GPoint a = prv_rot(0, -(C_MARK_MID - len + width / 2), deg);
   GPoint b = prv_rot(0, -(C_MARK_MID - width / 2), deg);
@@ -386,6 +404,48 @@ static void prv_draw_mark(GContext *ctx, float deg, float len, float width) {
   graphics_draw_line(ctx, a, b);
 }
 
+// A mark with square ends, for the hour and the half hour of the fine scale.
+// graphics_draw_line finishes a wide stroke with a semicircular cap, which at
+// that weight turns the bar into a pill; a ruled scale wants the flat end. So
+// the bar goes down as a filled quad instead, its corners rotated in scale
+// space exactly like the stroke endpoints would be. The path is filled, not
+// stroked, so it is drawn without antialiasing — which is the point here.
+static void prv_draw_bar(GContext *ctx, float deg, float len, float width) {
+  float hw = width / 2;
+  s_bar_points[0] = prv_rot(-hw, -(C_MARK_MID - len), deg);
+  s_bar_points[1] = prv_rot(hw, -(C_MARK_MID - len), deg);
+  s_bar_points[2] = prv_rot(hw, -C_MARK_MID, deg);
+  s_bar_points[3] = prv_rot(-hw, -C_MARK_MID, deg);
+  int16_t lo_x = s_bar_points[0].x, hi_x = lo_x, lo_y = s_bar_points[0].y, hi_y = lo_y;
+  for (unsigned i = 1; i < 4; i++) {
+    GPoint p = s_bar_points[i];
+    if (p.x < lo_x) lo_x = p.x;
+    if (p.x > hi_x) hi_x = p.x;
+    if (p.y < lo_y) lo_y = p.y;
+    if (p.y > hi_y) hi_y = p.y;
+  }
+  if (hi_x < 0 || lo_x > s_w || hi_y < 0 || lo_y > s_h) {
+    return;
+  }
+  gpath_draw_filled(ctx, s_bar_path);
+}
+
+// One dot of the scale, hung from C_MARK_MID like the marks: its outer edge
+// sits on that line, so dots and bars share the rim. A filled circle spans
+// 2r+1 px, so the radius is derived from the width the dot stands in for
+// rather than carried as a second constant — an independently rounded one left
+// the dots two pixels fatter than the pills. Off-screen dots are dropped for
+// the same reason the marks are: the drawn hour neighborhood is far wider than
+// the display.
+static void prv_draw_dot(GContext *ctx, float deg, float width) {
+  GPoint p = prv_rot(0, -(C_MARK_MID - width / 2), deg);
+  int16_t m = (int16_t)(width * s_scale) + 1;
+  if (p.x < -m || p.x > s_w + m || p.y < -m || p.y > s_h + m) {
+    return;
+  }
+  graphics_fill_circle(ctx, p, (uint16_t)((width * s_scale - 1.0f) / 2.0f + 0.5f));
+}
+
 /**
  * Draws one hour: long tick, its number, the half-hour tick and the
  * 10-minute marks — the port of drawHour()/hourDot()/hourNumber().
@@ -395,34 +455,35 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   int disp = h24 ? ((raw % 24) + 24) % 24 : ((raw - 1) % 12 + 12) % 12 + 1;
   float a = 30.0f * raw;
   static const float mark_offsets[] = {5, 10, 20, 25};
+  // Halfway between the marks above, and between hour and half hour: the six
+  // 5-minute steps the ten-minute grid leaves open. Half a degree per minute.
+  static const float dot5_offsets[] = {2.5f, 7.5f, 12.5f, 17.5f, 22.5f, 27.5f};
 
   graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, GColorWhite);
   if (s_fine_ticks) {
-    // Four bar lengths on two widths, so the scale reads as a ruler rather
-    // than as beads on a string. The single minutes go in first as hairlines
-    // and the coarser marks overwrite them where they coincide.
-    for (int m = 1; m < 60; m++) {
-      if (m % 10 != 0) {
-        prv_draw_mark(ctx, a + m * 0.5f, C_FINE_MIN_LEN, C_FINE_MIN_W);
-      }
-    }
-    prv_draw_mark(ctx, a, C_HOUR_LEN, C_FINE_W);
-    prv_draw_mark(ctx, a + 15, C_HOUR_SLEN, C_FINE_W);
+    // Three bar lengths, so the scale reads as a ruler rather than as beads on
+    // a string. The hour and half hour also carry weight, at the width of the
+    // needle: length alone did not set them far enough apart from the
+    // 10-minute bars once those were the finest mark left on the scale.
+    prv_draw_bar(ctx, a, C_HOUR_LEN, C_FINE_HOUR_W);
+    prv_draw_bar(ctx, a + 15, C_HOUR_SLEN, C_FINE_HOUR_W);
     for (unsigned i = 0; i < 4; i++) {
       prv_draw_mark(ctx, a + mark_offsets[i], C_FINE_TEN_LEN, C_FINE_W);
+    }
+    // The finest step the scale carries, small enough that the 10-minute bar
+    // above it still leads. It is what makes this the fine scale: the classic
+    // one stops at ten minutes, so the two differ in resolution and not only
+    // in the shape of their marks.
+    for (unsigned i = 0; i < 6; i++) {
+      prv_draw_dot(ctx, a + dot5_offsets[i], C_DOT5_W);
     }
   } else {
     // Long pill at the full hour, short one at the half hour, dots between
     prv_draw_mark(ctx, a, C_HOUR_LEN, C_HOUR_W);
     prv_draw_mark(ctx, a + 15, C_HOUR_SLEN, C_HOUR_W);
-    // A filled circle spans 2r+1 px, so derive the radius from the stroke
-    // width instead of carrying a second constant: rounding a separate one
-    // independently left the dots two pixels fatter than the pills.
-    graphics_context_set_fill_color(ctx, GColorWhite);
-    uint16_t dot_r = (uint16_t)((C_HOUR_W * s_scale - 1.0f) / 2.0f + 0.5f);
     for (unsigned i = 0; i < 4; i++) {
-      GPoint p = prv_rot(0, -(C_MARK_MID - C_HOUR_W / 2), a + mark_offsets[i]);
-      graphics_fill_circle(ctx, p, dot_r);
+      prv_draw_dot(ctx, a + mark_offsets[i], C_HOUR_W);
     }
   }
 
@@ -882,6 +943,13 @@ static void prv_build_hand_path(void) {
   static GPathInfo hand_info = {4, NULL};
   hand_info.points = s_hand_points;
   s_hand_path = gpath_create(&hand_info);
+
+  // The scale bar carries no points of its own: prv_draw_bar() writes screen
+  // coordinates straight into s_bar_points before each fill, so the path stays
+  // unrotated and unmoved and one allocation serves every mark.
+  static GPathInfo bar_info = {4, NULL};
+  bar_info.points = s_bar_points;
+  s_bar_path = gpath_create(&bar_info);
 }
 
 // Charging bolt around its own center, so gpath_move_to() places it directly.
@@ -1020,6 +1088,7 @@ static void prv_window_unload(Window *window) {
   fonts_unload_custom_font(s_pill_small_font);
   fonts_unload_custom_font(s_pill_big_font);
   gpath_destroy(s_hand_path);
+  gpath_destroy(s_bar_path);
   gpath_destroy(s_bolt_path);
 }
 

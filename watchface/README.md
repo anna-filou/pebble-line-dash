@@ -32,16 +32,24 @@ Both faces are SIL OFL; the license texts sit next to them in
 Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
 
 - **Fine ticks** — draw the scale as thin bars for a more technical look
-  (default on): a bar every single minute, with the full hour, the half hour
-  and the 10-minute steps told apart by length alone. Turn it off for the
-  thicker marks with round dots every ten minutes that the dial started out
-  with. Both styles reach equally far — they share the hour and
-  half-hour lengths and differ in weight and in what sits at the 10-minute
-  step — so switching between them leaves the hour numbers where they are.
-  One minute is only 2.3 px of arc at the scale radius, so the single-minute
-  bars are drawn as hairlines; they cost no measurable render time, as thin
-  lines are cheaper than the antialiased pills and dots they replace and
-  off-screen marks are dropped before drawing.
+  (default on): the 10-minute step is a hairline bar, while the full hour and
+  the half hour keep the weight of the needle so they still lead the scale —
+  length alone did not set them far enough apart once the 10-minute bar became
+  the finest mark on it. Those two are drawn as filled quads rather than
+  strokes, so they end square instead of in the round cap the rest of the dial
+  carries; at that weight a cap rounds the bar into a pill, and a ruled scale
+  wants the flat end. Below the 10-minute bar sits a small dot every five
+  minutes: the scale used to be ruled down to the single minute, but one minute
+  is only 2.3 px of arc at the scale radius, so those marks had to be hairlines
+  — and a hairline is finer than the e-paper resolves cleanly, which left a
+  grey band rather than a ruler. The 5-minute dots land 11 px apart and keep
+  the full stroke weight, and they cost less besides: ten marks per hour
+  instead of fifty-nine, with off-screen ones dropped before drawing.
+  Turn the setting off for the dial the watchface started out with: round-ended
+  marks, a round dot at the 10-minute step, and nothing below it. That is the
+  quieter face, and the finer resolution is what you trade for the quiet — the
+  two styles reach equally far and share the hour and half-hour lengths, so
+  switching between them leaves the hour numbers where they are.
 - **Hour numbers** — standard, large or largest (default standard). The
   numbers hang from the same line under the ticks and grow inwards, so what
   limits them is not the scale but the minute circle: a number grows sideways
@@ -59,7 +67,14 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   minute in a larger cut: 21 px tall against 18 with the colon, still under the
   24 px of the hour numbers. The circle sets that ceiling, not the hour — at
   this size the widest minutes clear the ring by about a pixel.
-- **Full-length hand** — on: the hand runs across the whole dial; off (default): it ends in a fine needle tip past the hour marks.
+- **Hand** — how far it reaches: a fine needle tip past the hour marks
+  (default), the same needle stopping just short of the scale, or a bar across
+  the whole dial. The short needle ends 4.5 units (5 px) inside the scale
+  circle rather than on it, so the outer end of the mark it points at stays
+  uncovered and the hand indicates that mark instead of swallowing it. The
+  clearance has to be that generous: the round cap frays over about a pixel and
+  the needle is twice the width of a fine mark, so a shorter pullback leaves
+  the mark a stub rather than a stroke.
 - **Accent color** — color of the hand and the minute circle (default red).
 - **Show on shake** — let a flick of the wrist bring the date pill up (default
   on). Sustained motion is filtered out regardless of this setting: four taps

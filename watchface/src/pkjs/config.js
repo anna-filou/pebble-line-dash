@@ -14,7 +14,7 @@ module.exports = [
         "type": "toggle",
         "messageKey": "FINE_TICKS",
         "label": "Fine ticks",
-        "description": "Draw the scale as thin bars, with hour, half hour, 10 minutes and single minutes told apart by length alone. Off: thicker marks with round dots every ten minutes, as the dial started out.",
+        "description": "Rule the scale down to five minutes: square-ended bars at the hour and half hour, a hairline at ten minutes, a small dot at five. Off: the quieter dial it started out with, round-ended marks stopping at ten minutes.",
         "defaultValue": true
       },
       {
@@ -56,11 +56,11 @@ module.exports = [
         "type": "select",
         "messageKey": "HAND_STYLE",
         "label": "Hand",
-        "description": "How far the hand reaches: past the hour marks, only up to the scale itself, or across the whole dial.",
+        "description": "How far the hand reaches: past the hour marks, stopping just short of the scale so the mark it points at stays visible, or across the whole dial.",
         "defaultValue": 0,
         "options": [
           { "label": "Needle past the marks", "value": 0 },
-          { "label": "Needle to the scale", "value": 2 },
+          { "label": "Needle short of the scale", "value": 2 },
           { "label": "Across the dial", "value": 1 }
         ]
       },

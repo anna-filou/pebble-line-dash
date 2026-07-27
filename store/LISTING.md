@@ -38,8 +38,8 @@ hands sweeping a static face. The current hour sits under the tip, the hours
 ahead curve away — you read the time at a glance and see where the day is
 heading.
 
-- Rolling hour scale, ruled down to the single minute: thin bars told apart by
-  length at the hour, half hour and ten minutes
+- Rolling hour scale, ruled down to five minutes: thin bars told apart by
+  length at the hour, half hour and ten minutes, dots in between
 - The digital minute rides in a circle on the hand
 - A wrist shake brings up a pill with the weekday and date, in the language
   the watch is set to
