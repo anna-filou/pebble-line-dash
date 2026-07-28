@@ -1,16 +1,59 @@
-# Line Dash for Pebble
+# Line Dash
 
-A port of the [Line Dash](https://github.com/pagnotta/BangleApps/tree/master/apps/line_dash) Bangle.js app to Pebble OS, targeting the **Pebble Time 2** (`emery`) and **Pebble Round 2** (`gabbro`).
+**A one-hand watchface for the Pebble Time 2 and Round 2.**
+Black, white, and one colour you choose.
 
-Because Pebble OS separates watchfaces (no touch input) from watchapps, Line Dash comes in two parts sharing one design language:
+<table align="center"><tr>
+<td align="center" width="290">
+  <img src="store/screenshots/gabbro/1-dial.png" width="240" alt="Line Dash on the Round 2"><br>
+  <sub>Pebble Round 2</sub>
+</td>
+<td align="center" width="290">
+  <img src="store/screenshots/emery/1-dial.png" width="185" alt="Line Dash on the Time 2"><br>
+  <sub>Pebble Time 2</sub>
+</td>
+</tr></table>
 
-- [`watchface/`](watchface/) — the analog Line Dash clock: rotating hour scale, hand with the digital minute in the center circle, date pill on wrist shake, battery gauge on a second shake.
-- `app/` *(planned)* — the gauge dashboards (steps/distance/trip, battery, heart rate on Time 2, timer), navigated with buttons and touch. Reachable from the watchface via Quick Launch.
-- [`store/`](store/) — appstore listing material: screenshots per platform, banner, and the texts for a Rebble submission.
+## Set with care
 
-## Building
+- **Soft-edged numbers.** Text on Pebble is one bit per pixel — these are
+  bitmaps, so they can be antialiased
+- **Marks ranked by length and weight**, square-ended: an instrument, not a
+  drawing
 
-Requires the [Pebble SDK](https://developer.repebble.com/sdk/) (pebble-tool + SDK 4.17 or later).
+## Made yours
+
+- **Three scales** — quarters (60/30/15/5), tenths (60/30/10), or the quieter
+  classic marks
+- **Four sizes** for the hour numbers, from discreet to filling the dial
+- **Three hands** — past the marks, stopping short of them, or across the dial
+- Minute circle on or off, with or without its colon
+- Any accent colour
+
+## Date and battery
+
+- One shake: the **date**, in the language the watch is set to
+- Another: the **battery** — green, yellow, red
+- On the charger it comes up by itself and counts along as the level climbs
+- **Cycling and running are filtered out**, so nothing jumps into view while
+  you move
+- Watchfaces get no buttons, so the shake doubles as the way back
+
+<table align="center"><tr>
+<td align="center" width="290">
+  <img src="store/screenshots/gabbro/2-date.png" width="240" alt="Date pill after a wrist shake"><br>
+  <sub>One shake — the date</sub>
+</td>
+<td align="center" width="290">
+  <img src="store/screenshots/gabbro/3-battery.png" width="240" alt="Battery gauge after a second shake"><br>
+  <sub>Another — the battery</sub>
+</td>
+</tr></table>
+
+## Install
+
+Grab the `.pbw` from the [releases](../../releases) and open it with the Pebble
+app, or build it yourself:
 
 ```bash
 cd watchface
@@ -18,21 +61,32 @@ pebble build
 pebble install --emulator emery   # or: gabbro
 ```
 
-## Gauges per platform
+## Built with
 
-| Gauge | Time 2 (emery) | Round 2 (gabbro) |
-| --- | :---: | :---: |
-| Clock + timer | ✅ | ✅ |
-| Steps / distance / trip | ✅ | ✅ |
-| Battery | ✅ | ✅ |
-| Heart rate | ✅ | — (no sensor) |
-| Barometer / altimeter | — | — (no sensor on either) |
+- **C** on the Pebble SDK 4.17, targeting `emery` and `gabbro`
+- **Clay** for the settings page, through PebbleKit JS
+- Dial digits generated from the outlines by a FreeType script, shipped as
+  4-level bitmaps
+- No external services, no tracking, nothing phones home
 
-## Credits
+## More
 
-- Original [Line Dash](https://github.com/pagnotta/BangleApps/tree/master/apps/line_dash) Bangle.js app by [pagnotta](https://github.com/pagnotta), based on the Line Clock face by Paul Spenke (deepDiverPaul).
-- Platform scaling approach informed by the MIT-licensed [Chronology](https://github.com/arfct/chronology-watchface) watchface by Nicholas Jitkoff.
+- [`watchface/`](watchface/) — the source and its [technical notes](watchface/README.md)
+- [`store/`](store/) — screenshots, banner and the Rebble submission texts
+- `app/` *(planned)* — gauge dashboards for steps, timer and heart rate, as a
+  companion app: Pebble OS keeps watchfaces and watchapps apart
 
-## License
+**Credits** — Line Dash began as a
+[Bangle.js app](https://github.com/pagnotta/BangleApps/tree/master/apps/line_dash),
+following the Line Clock face by Paul Spenke. Platform scaling informed by
+[Chronology](https://github.com/arfct/chronology-watchface) by Nicholas
+Jitkoff. Set in Jost and Montserrat, both SIL OFL.
 
-[MIT](LICENSE)
+**License** — [MIT](LICENSE)
+
+<p align="center">
+  <br>
+  <a href="https://ko-fi.com/pagnotta34838"><img src="store/art/kofi-button.png" width="170" alt="Buy me a coffee at ko-fi.com"></a>
+  <br>
+  <sub>If it ended up on your wrist and you'd like to say thanks.</sub>
+</p>
