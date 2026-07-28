@@ -98,25 +98,40 @@ re-run the collision check behind the sizes as well — the ink boxes move.
 
 Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
 
-- **Fine ticks** — draw the scale as thin bars for a more technical look
-  (default on): the 10-minute step is a hairline bar, while the full hour and
-  the half hour keep the weight of the needle so they still lead the scale —
-  length alone did not set them far enough apart once the 10-minute bar became
-  the finest mark on it. Those two are drawn as filled quads rather than
-  strokes, so they end square instead of in the round cap the rest of the dial
-  carries; at that weight a cap rounds the bar into a pill, and a ruled scale
-  wants the flat end. Below the 10-minute bar sits a small dot every five
-  minutes: the scale used to be ruled down to the single minute, but one minute
-  is only 2.3 px of arc at the scale radius, so those marks had to be hairlines
-  — and a hairline is finer than the e-paper resolves cleanly, which left a
-  grey band rather than a ruler. The 5-minute dots land 11 px apart and keep
-  the full stroke weight, and they cost less besides: ten marks per hour
-  instead of fifty-nine, with off-screen ones dropped before drawing.
-  Turn the setting off for the dial the watchface started out with: round-ended
-  marks, a round dot at the 10-minute step, and nothing below it. That is the
-  quieter face, and the finer resolution is what you trade for the quiet — the
-  two styles reach equally far and share the hour and half-hour lengths, so
-  switching between them leaves the hour numbers where they are.
+- **Scale** — three of them, each a finished dial rather than a switch to be
+  combined with another. They are one setting on purpose: what the marks are
+  made of and how far down the hour is divided belong together, and crossing
+  the two would offer a round-ended quarter ruler that nobody designed. All
+  three reach equally far and share the hour and half-hour lengths, so
+  switching leaves the hour numbers where they are.
+  - **Quarters** (default) — 60 / 30 / 15 / 5, all strokes, shorter with every
+    subdivision. A quarter holds exactly three five-minute marks, so the
+    hierarchy never interleaves two ways of counting; the eye reads it as an
+    instrument rather than as a drawing. The 10-minute step disappears — it has
+    no place in a quarter ruler. This is the default because the watchface is a
+    one-hand dial: what is read is a position between marks, which makes the
+    scale the instrument rather than the decoration.
+  - **Tenths** — 60 / 30 / 10 with a dot at five, dividing the hour
+    the way a clock face does. The scale used to be ruled down to the single
+    minute, but one minute is only 2.3 px of arc at the scale radius, so those
+    marks had to be hairlines — finer than the e-paper resolves cleanly, which
+    left a grey band rather than a ruler. The dots land 11 px apart and keep
+    the full stroke weight. That the five-minute step had to change *shape*
+    rather than just get shorter is the tell: ten does not go into fifteen, so
+    a decimal subdivision of a duodecimal hour cannot staircase four levels by
+    length alone. The quarters scale never meets that problem.
+  - **Classic** — the quieter dial the watchface started out with: round-ended
+    marks, a round dot at the 10-minute step, nothing below it. The finer
+    resolution is what you trade for the quiet.
+
+  The hour and the half hour lead both ruled scales by weight as well as
+  length, at the needle's width and with square ends. That takes filling a
+  quad: `graphics_draw_line` finishes a wide stroke with a semicircular cap,
+  which at this weight rounds the bar into a pill, and a ruled scale wants the
+  flat end. Both ruled scales draw twelve marks an hour, so neither costs the
+  other anything. (The message and persist keys read `SCALE_STYLE`; a watch
+  that still holds the older `FINE_TICKS` boolean is upgraded on the next
+  start, off to Classic and on to Tenths.)
 - **Hour numbers** — standard, large or largest (default standard). The
   numbers hang from the same line under the ticks and grow inwards, so what
   limits them is not the scale but the minute circle: a number grows sideways

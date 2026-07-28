@@ -11,11 +11,16 @@ module.exports = [
         "defaultValue": "Dial"
       },
       {
-        "type": "toggle",
-        "messageKey": "FINE_TICKS",
-        "label": "Fine ticks",
-        "description": "Rule the scale down to five minutes: square-ended bars at the hour and half hour, a hairline at ten minutes, a small dot at five. Off: the quieter dial it started out with, round-ended marks stopping at ten minutes.",
-        "defaultValue": true
+        "type": "select",
+        "messageKey": "SCALE_STYLE",
+        "label": "Scale",
+        "description": "How the hour is divided and what the marks are made of. Quarters and tenths are both ruled down to five minutes and share the square-ended hour and half hour; they differ in what counts in between. Classic is the quieter dial the watchface started out with, round-ended and stopping at ten minutes.",
+        "defaultValue": 2,
+        "options": [
+          { "label": "Quarters — 60/30/15/5, all strokes", "value": 2 },
+          { "label": "Tenths — 60/30/10, dot at five", "value": 1 },
+          { "label": "Classic — round marks, tenths", "value": 0 }
+        ]
       },
       {
         "type": "select",

@@ -61,7 +61,9 @@
 // quads rather than as the round-capped strokes the rest of the dial uses.
 #define C_FINE_W 3.0f          // bar width, 10-minute marks
 #define C_FINE_HOUR_W 6.0f     // hour and half hour, at the needle weight
-#define C_FINE_TEN_LEN 9.0f    // 10-minute bar, where classic puts a dot
+#define C_FINE_TEN_LEN 9.0f    // 10-minute bar, tenths scale
+#define C_QUARTER_LEN 12.0f    // quarter past and to, quarters scale
+#define C_FIVE_LEN 6.0f        // 5-minute bar, quarters scale
 
 // The fine scale subdivides the ten minutes with a dot at the 5-minute step.
 // It used to be ruled down to the single minute, but one minute is only 2.3 px
@@ -148,11 +150,12 @@
 #define PERSIST_KEY_ACCENT 2
 #define PERSIST_KEY_SHOW_MINUTE 3
 #define PERSIST_KEY_PILL_BATTERY 4
-#define PERSIST_KEY_FINE_TICKS 5
+#define PERSIST_KEY_FINE_TICKS 5   // retired; read once to upgrade to SCALE_STYLE
 #define PERSIST_KEY_SHAKE_PILL 6
 #define PERSIST_KEY_MINUTE_COLON 7
 #define PERSIST_KEY_HAND_MODE 8
 #define PERSIST_KEY_HOUR_SIZE 10
+#define PERSIST_KEY_SCALE_STYLE 11
 
 static Window *s_window;
 static Layer *s_dial_layer, *s_pill_layer;
@@ -194,7 +197,17 @@ static bool s_shake_pill;    // let a wrist shake bring the pill up at all
 static time_t s_last_tap;    // for spotting sustained motion
 static uint8_t s_tap_run;    // taps so far inside the burst window
 static bool s_shake_muted;   // sustained motion seen, waiting for calm
-static bool s_fine_ticks;    // true = thin bars throughout, false = pills and dots
+// Three scales, each a finished thing rather than a switch to combine with
+// another: what the marks are made of and how far down they divide move
+// together, because a round-ended quarter ruler is nobody's design.
+// Stored under its own key; SCALE_CLASSIC is 0 so the boolean this replaced
+// maps straight onto it (off = classic, on = the tenths it used to draw).
+typedef enum {
+  SCALE_CLASSIC = 0,   // round-ended marks, a dot at ten minutes, nothing below
+  SCALE_TENTHS = 1,    // square bars, 60 / 30 / 10, a dot at five
+  SCALE_QUARTERS = 2,  // square bars, 60 / 30 / 15 / 5, all strokes
+} ScaleStyle;
+static uint8_t s_scale_style;
 static GColor s_accent;      // hand and minute circle color
 
 static int16_t s_w, s_h;
@@ -581,36 +594,50 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   bool h24 = clock_is_24h_style();
   int disp = h24 ? ((raw % 24) + 24) % 24 : ((raw - 1) % 12 + 12) % 12 + 1;
   float a = 30.0f * raw;
-  static const float mark_offsets[] = {5, 10, 20, 25};
-  // Halfway between the marks above, and between hour and half hour: the six
-  // 5-minute steps the ten-minute grid leaves open. Half a degree per minute.
+  // Half a degree per minute, so every offset below is minutes / 2.
+  static const float ten_offsets[] = {5, 10, 20, 25};          // 10, 20, 40, 50
   static const float dot5_offsets[] = {2.5f, 7.5f, 12.5f, 17.5f, 22.5f, 27.5f};
+  static const float quarter_offsets[] = {7.5f, 22.5f};        // 15 and 45
+  static const float five_offsets[] = {2.5f, 5, 10, 12.5f, 17.5f, 20, 25, 27.5f};
 
   graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_fill_color(ctx, GColorWhite);
-  if (s_fine_ticks) {
-    // Three bar lengths, so the scale reads as a ruler rather than as beads on
-    // a string. The hour and half hour also carry weight, at the width of the
-    // needle: length alone did not set them far enough apart from the
-    // 10-minute bars once those were the finest mark left on the scale.
+  if (s_scale_style != SCALE_CLASSIC) {
+    // The hour and the half hour lead both ruled scales, and they lead by
+    // weight as well as length: at the needle's width, with square ends, which
+    // takes filling a quad — a wide stroke gets a semicircular cap and rounds
+    // into a pill, and a ruled scale wants the flat end.
     prv_draw_bar(ctx, a, C_HOUR_LEN, C_FINE_HOUR_W);
     prv_draw_bar(ctx, a + 15, C_HOUR_SLEN, C_FINE_HOUR_W);
-    for (unsigned i = 0; i < 4; i++) {
-      prv_draw_mark(ctx, a + mark_offsets[i], C_FINE_TEN_LEN, C_FINE_W);
-    }
-    // The finest step the scale carries, small enough that the 10-minute bar
-    // above it still leads. It is what makes this the fine scale: the classic
-    // one stops at ten minutes, so the two differ in resolution and not only
-    // in the shape of their marks.
-    for (unsigned i = 0; i < 6; i++) {
-      prv_draw_dot(ctx, a + dot5_offsets[i], C_DOT5_W);
+    if (s_scale_style == SCALE_QUARTERS) {
+      // 60 / 30 / 15 / 5, shorter with every subdivision and all of it
+      // strokes: a quarter contains exactly three five-minute marks, so the
+      // hierarchy never has to interleave two counting systems. Reading past
+      // the quarter is what a scale of this kind is for — the marks are a
+      // ruler, not a decoration.
+      for (unsigned i = 0; i < 2; i++) {
+        prv_draw_mark(ctx, a + quarter_offsets[i], C_QUARTER_LEN, C_FINE_W);
+      }
+      for (unsigned i = 0; i < 8; i++) {
+        prv_draw_mark(ctx, a + five_offsets[i], C_FIVE_LEN, C_FINE_W);
+      }
+    } else {
+      // 60 / 30 / 10 with a dot at five. The tenths divide the hour the way a
+      // clock face does, and the dot keeps the finest step from competing with
+      // the bar above it.
+      for (unsigned i = 0; i < 4; i++) {
+        prv_draw_mark(ctx, a + ten_offsets[i], C_FINE_TEN_LEN, C_FINE_W);
+      }
+      for (unsigned i = 0; i < 6; i++) {
+        prv_draw_dot(ctx, a + dot5_offsets[i], C_DOT5_W);
+      }
     }
   } else {
     // Long pill at the full hour, short one at the half hour, dots between
     prv_draw_mark(ctx, a, C_HOUR_LEN, C_HOUR_W);
     prv_draw_mark(ctx, a + 15, C_HOUR_SLEN, C_HOUR_W);
     for (unsigned i = 0; i < 4; i++) {
-      prv_draw_dot(ctx, a + mark_offsets[i], C_HOUR_W);
+      prv_draw_dot(ctx, a + ten_offsets[i], C_HOUR_W);
     }
   }
 
@@ -1181,10 +1208,11 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_int(PERSIST_KEY_HOUR_SIZE, s_hour_size);
   }
 
-  t = dict_find(iter, MESSAGE_KEY_FINE_TICKS);
+  t = dict_find(iter, MESSAGE_KEY_SCALE_STYLE);
   if (t) {
-    s_fine_ticks = prv_tuple_int(t) != 0;
-    persist_write_bool(PERSIST_KEY_FINE_TICKS, s_fine_ticks);
+    int32_t v = prv_tuple_int(t);
+    s_scale_style = (v == SCALE_TENTHS || v == SCALE_QUARTERS) ? v : SCALE_CLASSIC;
+    persist_write_int(PERSIST_KEY_SCALE_STYLE, s_scale_style);
   }
 
   t = dict_find(iter, MESSAGE_KEY_ACCENT_COLOR);
@@ -1261,8 +1289,18 @@ static void prv_init(void) {
       ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
   s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)
       ? persist_read_bool(PERSIST_KEY_PILL_BATTERY) : true;
-  s_fine_ticks = persist_exists(PERSIST_KEY_FINE_TICKS)
-      ? persist_read_bool(PERSIST_KEY_FINE_TICKS) : true;
+  if (persist_exists(PERSIST_KEY_SCALE_STYLE)) {
+    s_scale_style = (uint8_t)persist_read_int(PERSIST_KEY_SCALE_STYLE);
+  } else if (persist_exists(PERSIST_KEY_FINE_TICKS)) {
+    // Upgrade from when this was a plain "fine ticks" toggle: off was the
+    // classic dial, on was the tenths, and the enum is numbered to match. It
+    // does not land on the new default — a watch that has the toggle on chose
+    // the tenths dial, and an upgrade is no place to overrule that.
+    s_scale_style = persist_read_bool(PERSIST_KEY_FINE_TICKS)
+        ? SCALE_TENTHS : SCALE_CLASSIC;
+  } else {
+    s_scale_style = SCALE_QUARTERS;
+  }
   s_shake_pill = persist_exists(PERSIST_KEY_SHAKE_PILL)
       ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
   s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)

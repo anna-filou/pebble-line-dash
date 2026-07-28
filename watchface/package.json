@@ -23,10 +23,10 @@
       "HAND_STYLE",
       "ACCENT_COLOR",
       "PILL_BATTERY",
-      "FINE_TICKS",
       "SHAKE_PILL",
       "MINUTE_COLON",
-      "HOUR_SIZE"
+      "HOUR_SIZE",
+      "SCALE_STYLE"
     ],
     "resources": {
       "media": [
