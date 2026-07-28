@@ -45,8 +45,8 @@
 #define REF_H 176.0f
 #endif
 #define C_RADIUS 180.0f     // offset of the scale rotation center
-#define C_HOUR_LEN 22.0f    // full-hour mark, both styles
-#define C_HOUR_SLEN 14.0f   // half-hour mark, both styles
+#define C_HOUR_LEN 24.0f    // full-hour mark, all three scales
+#define C_HOUR_SLEN 17.0f   // half-hour mark, all three scales
 #define C_HOUR_W 6.5f       // tick width
 #define C_HAND_W 6.0f       // needle hand width
 #define C_HAND_FULL_W 8.0f  // full-length hand width (reads thinner on e-paper, so heavier)
@@ -61,8 +61,8 @@
 // quads rather than as the round-capped strokes the rest of the dial uses.
 #define C_FINE_W 3.0f          // bar width, 10-minute marks
 #define C_FINE_HOUR_W 6.0f     // hour and half hour, at the needle weight
-#define C_FINE_TEN_LEN 9.0f    // 10-minute bar, tenths scale
-#define C_QUARTER_LEN 12.0f    // quarter past and to, quarters scale
+#define C_FINE_TEN_LEN 10.0f   // 10-minute bar, tenths scale
+#define C_QUARTER_LEN 13.0f    // quarter past and to, quarters scale
 #define C_FIVE_LEN 6.0f        // 5-minute bar, quarters scale
 
 // The fine scale subdivides the ten minutes with a dot at the 5-minute step.
@@ -392,16 +392,24 @@ static const uint32_t s_digit_res[4][10] = {
  * changes, so only one cut is ever resident — the largest costs about 6 KB of
  * heap and there is no reason to hold three of them.
  *
- * What caps the size is not the scale but the minute circle: an hour number
- * grows sideways as well as inwards, and at the top of the hour it shares its
- * angle with the circle. Simulated over every minute of the day, the largest
- * cut that never touches it is 60 on a 12-hour dial and 48 on a 24-hour one,
- * where the widest hour reads "20" instead of "10" — hence two cuts for one
- * setting. HOUR_HUGE goes past that at 80 and drops the minute circle to make
- * the room; there the limit is the neighbouring hour instead. The simulation
- * was re-run against these bitmap metrics, which sit about a pixel wider than
- * the 1-bit ones: the tightest pass is the 80 cut, 3.8 px from the circle and
- * 10.5 px from its neighbour.
+ * What caps HOUR_LARGE is not the scale but the minute circle: an hour number
+ * grows sideways as well as inwards, and near the top of the hour it shares
+ * its angle with the circle. The largest cut that never touches it is 60 on a
+ * 12-hour dial and 48 on a 24-hour one, where the widest hour reads "20"
+ * instead of "10" — hence two cuts for one setting. HOUR_HUGE goes past that
+ * at 80 and drops the circle to make the room; there the limit is the
+ * neighbouring hour instead.
+ *
+ * Both limits are simulated over every hour and every minute, in screen
+ * coordinates. That last part matters: the ink boxes are axis-aligned on the
+ * display, so the gap between two of them is not invariant under rotation —
+ * measuring it in scale-relative coordinates is the same as assuming the hand
+ * points at twelve, and gets the answer wrong in both directions. Tightest
+ * passes are HOUR_LARGE on a 12-hour dial at 7.3 px from the circle ("10" at
+ * 9:58) and HOUR_HUGE on a 24-hour dial at 7.5 px from its neighbour ("22"
+ * beside "23"). Both are floors: the model gives the number a solid box, and a
+ * digit does not fill its corners, so the rendered gap runs about a pixel
+ * wider than the prediction.
  */
 static void prv_apply_hour_cut(void) {
   s_hour_24h = clock_is_24h_style();

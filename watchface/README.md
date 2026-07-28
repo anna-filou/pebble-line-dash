@@ -143,9 +143,15 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   goes past that to 56 px and turns the minute circle off to make the room;
   there the limit is the neighbouring hour instead. The minute circle setting
   is left alone by this and takes effect again as soon as the hours come back
-  down. The simulation was re-run against the bitmap metrics: every cut still
-  clears, the tightest being the largest at 5.8 px from the circle and 11.9 px
-  from its neighbour.
+  down. Both limits are simulated over every hour and every minute, in screen
+  coordinates — the ink boxes are axis-aligned on the display, so the gap
+  between two of them is not invariant under rotation, and measuring it
+  relative to the scale is the same as assuming the hand points at twelve.
+  Tightest passes: large on a 12-hour dial, 7.3 px from the circle ("10" at
+  9:58); largest on a 24-hour dial, 7.5 px from its neighbour ("22" beside
+  "23"). Both are floors — the model gives each number a solid box, and a digit
+  does not fill its corners, so the rendered gap runs about a pixel wider than
+  the prediction.
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Colon before the minute** — default on. Off, the circle shows the bare
   minute in a larger cut: 21 px tall against 18 with the colon, still under the
