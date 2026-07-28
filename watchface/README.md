@@ -96,7 +96,12 @@ re-run the collision check behind the sizes as well — the ink boxes move.
 
 ## Settings
 
-Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from the phone app:
+Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from
+the phone app. The page itself carries no explanatory text: a settings screen is
+read standing up with a phone in one hand, and everything that needs saying fits
+in the labels — where it does not, the option says it (**Larger (no minute
+circle)**). The reasoning below is for whoever changes the code, not for whoever
+uses the watchface, and the order here follows the order on the page.
 
 - **Scale** — three of them, each a finished dial rather than a switch to be
   combined with another. They are one setting on purpose: what the marks are
@@ -156,6 +161,14 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   setting moved to its own key when the scale grew a fourth step; a watch
   holding the old three-step value has its 2 read as the new 3, the only value
   it can honestly mean.)
+- **Length** (of the hand) — how far it reaches: a fine needle tip past the hour
+  marks (default), the same needle stopping just short of the scale, or a bar
+  across the whole dial. The short needle ends 4.5 units (5 px) inside the scale
+  circle rather than on it, so the outer end of the mark it points at stays
+  uncovered and the hand indicates that mark instead of swallowing it. The
+  clearance has to be that generous: the round cap frays over about a pixel and
+  the needle is twice the width of a fine mark, so a shorter pullback leaves
+  the mark a stub rather than a stroke.
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Colon before the minute** — default off, which is the bare minute in a
   larger cut: 21 px tall against 18 with the colon, still under the 24 px of the
@@ -167,15 +180,7 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   clear the ring by 1.2 px with the optical lift applied — the ink box alone
   would put the bare cut at 0.1, but a digit does not fill its corners and it is
   the corner the box measures.
-- **Hand** — how far it reaches: a fine needle tip past the hour marks
-  (default), the same needle stopping just short of the scale, or a bar across
-  the whole dial. The short needle ends 4.5 units (5 px) inside the scale
-  circle rather than on it, so the outer end of the mark it points at stays
-  uncovered and the hand indicates that mark instead of swallowing it. The
-  clearance has to be that generous: the round cap frays over about a pixel and
-  the needle is twice the width of a fine mark, so a shorter pullback leaves
-  the mark a stub rather than a stroke.
-- **Accent color** — color of the hand and the minute circle (default red).
+- **Color** — accent color of the hand and the minute circle (default red).
 - **Show on shake** — let a flick of the wrist bring the date pill up (default
   on). Sustained motion is filtered out regardless of this setting: four taps
   less than 20 s apart count as cycling or running rather than a glance, and
