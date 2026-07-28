@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Renders the store banner and icons from the watchface's own dial geometry.
+"""Renders the store banner and the icons.
 
-Mirrors prv_rot()/prv_draw_hour() from src/c/line_dash.c so the artwork stays
-in step with the design constants instead of being a scaled-up screenshot.
-Run with the Pillow that ships in the pebble-tool venv:
+The banner embeds the Round 2 screenshot at native size; the icons are drawn
+here, in the watchface's own vocabulary. Run with the Pillow that ships in the
+pebble-tool venv:
 
     ~/.local/share/uv/tools/pebble-tool/bin/python store/art/make_banner.py
 """
@@ -16,25 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, "..", "..", "watchface", "resources", "fonts",
                     "Montserrat-SemiBold.ttf")
 
-# Design constants, in the watchface's reference units
-C_RADIUS = 180.0
-C_MARK_MID = C_RADIUS + 51.0
-C_HOUR_LEN, C_HOUR_SLEN, C_HOUR_W = 30.0, 20.0, 8.0
-C_HOUR_RAD = 4.0
-R_NUM = C_RADIUS + 10.0
-R_HAND_TIP = C_MARK_MID + C_HOUR_LEN / 2 + 15.0
-C_HAND_W = 6.0
-
 ACCENT = (255, 0, 0)
 SS = 4  # supersampling factor for smooth edges
-
-
-def rot(rotc, px, py, deg, scale):
-    """Port of prv_rot(): rotate a scale-space point around the shifted center."""
-    a = math.radians(deg)
-    x, y = px * scale, py * scale
-    return (rotc[0] + x * math.cos(a) - y * math.sin(a),
-            rotc[1] + x * math.sin(a) + y * math.cos(a))
 
 
 def thick_line(d, p1, p2, width, color):
@@ -43,40 +26,6 @@ def thick_line(d, p1, p2, width, color):
     for p in (p1, p2):
         r = width / 2.0
         d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=color)
-
-
-def draw_dial(img, center, scale, hour=10, minute=9, numbers=True):
-    """Draws the dial exactly as the watchface would, centered on `center`."""
-    d = ImageDraw.Draw(img)
-    angle = 30.0 * (hour % 12) + minute / 2.0
-    r = C_RADIUS * scale
-    rotc = (center[0] - r * math.sin(math.radians(angle)),
-            center[1] + r * math.cos(math.radians(angle)))
-
-    font = ImageFont.truetype(FONT, int(34 * scale)) if numbers else None
-    for h in range(hour - 2, hour + 3):
-        a = 30.0 * h
-        # full-hour tick, then the half-hour one
-        for length, off in ((C_HOUR_LEN, 0), (C_HOUR_SLEN, 15)):
-            half = (length / 2 - C_HOUR_W / 2)
-            thick_line(d,
-                       rot(rotc, 0, -(C_MARK_MID - half), a + off, scale),
-                       rot(rotc, 0, -(C_MARK_MID + half), a + off, scale),
-                       C_HOUR_W * scale, "white")
-        # 10-minute dots
-        for off in (5, 10, 20, 25):
-            x, y = rot(rotc, 0, -C_MARK_MID, a + off, scale)
-            rr = C_HOUR_RAD * scale
-            d.ellipse([x - rr, y - rr, x + rr, y + rr], fill="white")
-        if numbers:
-            x, y = rot(rotc, 0, -R_NUM, a, scale)
-            label = str(((h - 1) % 12) + 1)
-            d.text((x, y), label, font=font, fill="white", anchor="mm")
-
-    # the hand, ending in a round tip past the ticks
-    thick_line(d, rotc,
-               rot(rotc, 0, -(R_HAND_TIP - C_HAND_W / 2), angle, scale),
-               C_HAND_W * scale, ACCENT)
 
 
 def banner(path, w=720, h=320):
@@ -100,12 +49,22 @@ def banner(path, w=720, h=320):
     print("wrote", path)
 
 
+# Minutes either side of the hour, and how long that step's mark is as a
+# fraction of the icon. This is the quarters scale: 60 > 30 > 15 > 5, every
+# step a stroke, each shorter than the one above it. Only three steps fit at
+# icon size — the quarter and the hour have to stay apart at 48 px.
+ICON_MARKS = [(-15, 0.11), (-10, 0.07), (-5, 0.07),
+              (0, 0.16),
+              (5, 0.07), (10, 0.07), (15, 0.11)]
+ICON_DEG_PER_MIN = 15.0 / 5.0  # 15 degrees per five-minute step
+
+
 def icon(path, size):
     """Stylized mark, not a crop of the dial.
 
-    The watchface scale curves so gently that any real crop reads as a
-    straight line at icon size, so the icon keeps the vocabulary — round-capped
-    ticks on an arc, accent hand through it — on a tighter radius.
+    The watchface scale curves so gently that any real crop reads as a straight
+    line at icon size, so the icon keeps the vocabulary — ranked strokes on an
+    arc, accent hand through the hour — on a tighter radius.
     """
     s = size * SS
     img = Image.new("RGB", (s, s), "black")
@@ -114,20 +73,19 @@ def icon(path, size):
     r = s * 0.36
     tick_w = s * 0.06
 
-    for i, deg in enumerate(range(-75, 76, 15)):
-        a = math.radians(deg)
-        p = (c[0] + r * math.sin(a), c[1] - r * math.cos(a))
-        if i % 2 == 0:                       # hour and half-hour ticks
-            half = (s * 0.13 if i % 4 == 0 else s * 0.085) / 2
-            # radial, like on the watch: the ends differ in radius, not angle
-            thick_line(d, (c[0] + (r - half) * math.sin(a), c[1] - (r - half) * math.cos(a)),
-                       (c[0] + (r + half) * math.sin(a), c[1] - (r + half) * math.cos(a)),
-                       tick_w, "white")
-        else:                                # dots in between
-            rr = tick_w / 2
-            d.ellipse([p[0] - rr, p[1] - rr, p[0] + rr, p[1] + rr], fill="white")
+    for minute, length in ICON_MARKS:
+        a = math.radians(minute * ICON_DEG_PER_MIN)
+        half = s * length / 2
+        # radial, like on the watch: the ends differ in radius, not in angle
+        thick_line(d,
+                   (c[0] + (r - half) * math.sin(a), c[1] - (r - half) * math.cos(a)),
+                   (c[0] + (r + half) * math.sin(a), c[1] - (r + half) * math.cos(a)),
+                   tick_w, "white")
 
-    thick_line(d, (c[0], c[1] + s * 0.30), (c[0], c[1] - r - s * 0.13),
+    # The hand stops short of the scale, so the hour mark it points at stays
+    # visible above the tip rather than being swallowed by it.
+    hour_half = s * ICON_MARKS[len(ICON_MARKS) // 2][1] / 2
+    thick_line(d, (c[0], c[1] + s * 0.30), (c[0], c[1] - r + hour_half + s * 0.03),
                s * 0.055, ACCENT)
     img.resize((size, size), Image.LANCZOS).save(path)
     print("wrote", path)
