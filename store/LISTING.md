@@ -48,7 +48,7 @@ heading.
 - On the charger the gauge comes up by itself and stays, tracking the level as
   it climbs, with a bolt while charging
 - Cycling and running are filtered out, so the pill stays down while you move
-- Settings: three scales, hour numbers in three sizes, shake and
+- Settings: three scales, hour numbers in four sizes, shake and
   battery page on/off, minute circle with or without its colon, three hand
   lengths, accent color
 

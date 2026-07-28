@@ -26,12 +26,13 @@ module.exports = [
         "type": "select",
         "messageKey": "HOUR_SIZE",
         "label": "Hour numbers",
-        "description": "How large the hours are set. They hang from the same line under the ticks and grow inwards, so what limits them is the minute circle: large takes the biggest size that still clears it. Largest goes past that and turns the minute circle off to make the room — the time is then read off the scale alone.",
+        "description": "How large the hours are set. They hang from the same line under the ticks and grow inwards, so what limits them is the minute circle: large is the biggest size that still clears it on any dial. The two above it turn the minute circle off to make the room — the time is then read off the scale alone. That setting is left alone and takes effect again as soon as the hours come back down.",
         "defaultValue": 0,
         "options": [
-          { "label": "Standard", "value": 0 },
-          { "label": "Large", "value": 1 },
-          { "label": "Largest (no minute circle)", "value": 2 }
+          { "label": "Standard — 24 px", "value": 0 },
+          { "label": "Large — 34 px", "value": 1 },
+          { "label": "Larger — 42 px, no minute circle", "value": 2 },
+          { "label": "Largest — 56 px, no minute circle", "value": 3 }
         ]
       }
     ]

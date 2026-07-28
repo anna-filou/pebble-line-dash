@@ -154,7 +154,8 @@
 #define PERSIST_KEY_SHAKE_PILL 6
 #define PERSIST_KEY_MINUTE_COLON 7
 #define PERSIST_KEY_HAND_MODE 8
-#define PERSIST_KEY_HOUR_SIZE 10
+#define PERSIST_KEY_HOUR_SIZE 10  // retired; read once to upgrade to the four-step scale
+#define PERSIST_KEY_HOUR_SIZE_4 12
 #define PERSIST_KEY_SCALE_STYLE 11
 
 static Window *s_window;
@@ -181,12 +182,15 @@ typedef enum {
   HAND_SCALE = 2,   // tip stopping on the scale circle
 } HandMode;
 static uint8_t s_hand_mode;
-// Hour number sizes. HOUR_HUGE stands where the minute circle would be, so it
-// drops the circle rather than letting the two collide.
+// Hour number sizes, one per generated cut. The two upper ones stand where the
+// minute circle would be, so they drop it rather than letting the two collide.
+// Numbered so the stored setting can be carried over: the old scale ran
+// 0/1/2 with 2 meaning the biggest, which is now 3.
 typedef enum {
-  HOUR_STD = 0,    // 24 px digits, as the dial has always had them
-  HOUR_LARGE = 1,  // the largest cut that still clears the circle
-  HOUR_HUGE = 2,   // 56 px, the circle giving way
+  HOUR_STD = 0,     // 24 px digits, as the dial has always had them
+  HOUR_LARGE = 1,   // 34 px, the largest that clears the circle on any dial
+  HOUR_LARGER = 2,  // 42 px, the circle giving way
+  HOUR_HUGE = 3,    // 56 px
 } HourSize;
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_minute_colon; // prefix the minute with a colon, smaller type
@@ -392,24 +396,25 @@ static const uint32_t s_digit_res[4][10] = {
  * changes, so only one cut is ever resident — the largest costs about 6 KB of
  * heap and there is no reason to hold three of them.
  *
- * What caps HOUR_LARGE is not the scale but the minute circle: an hour number
- * grows sideways as well as inwards, and near the top of the hour it shares
- * its angle with the circle. The largest cut that never touches it is 60 on a
- * 12-hour dial and 48 on a 24-hour one, where the widest hour reads "20"
- * instead of "10" — hence two cuts for one setting. HOUR_HUGE goes past that
- * at 80 and drops the circle to make the room; there the limit is the
- * neighbouring hour instead.
+ * One setting, one cut, no branch on the clock style — which is what letting
+ * the circle go buys. An hour number grows sideways as well as inwards, and
+ * near the top of the hour it shares its angle with the minute circle, so a
+ * cut that keeps the circle is capped by it. Simulated over every hour and
+ * every minute, 48 clears the circle on both clock styles but 60 does not: it
+ * passes on a 12-hour dial and fails on a 24-hour one, where the widest hour
+ * reads "20" rather than "10". Rather than have one setting mean two sizes
+ * depending on a system preference, HOUR_LARGE stops at 48 and everything
+ * above it drops the circle. Past that the limit is the neighbouring hour,
+ * which both remaining cuts clear on either dial.
  *
- * Both limits are simulated over every hour and every minute, in screen
- * coordinates. That last part matters: the ink boxes are axis-aligned on the
- * display, so the gap between two of them is not invariant under rotation —
- * measuring it in scale-relative coordinates is the same as assuming the hand
- * points at twelve, and gets the answer wrong in both directions. Tightest
- * passes are HOUR_LARGE on a 12-hour dial at 7.3 px from the circle ("10" at
- * 9:58) and HOUR_HUGE on a 24-hour dial at 7.5 px from its neighbour ("22"
- * beside "23"). Both are floors: the model gives the number a solid box, and a
- * digit does not fill its corners, so the rendered gap runs about a pixel
- * wider than the prediction.
+ * The simulation runs in screen coordinates, and that part matters: the ink
+ * boxes are axis-aligned on the display, so the gap between two of them is not
+ * invariant under rotation — measuring it in scale-relative coordinates is the
+ * same as assuming the hand points at twelve, and gets the answer wrong in
+ * both directions. Tightest passes: HOUR_LARGE, 14.2 px from the circle on a
+ * 24-hour dial; HOUR_HUGE, 7.5 px from its neighbour, "22" beside "23". Both
+ * are floors — the model gives the number a solid box, and a digit does not
+ * fill its corners, so the rendered gap runs about a pixel wider.
  */
 static void prv_apply_hour_cut(void) {
   s_hour_24h = clock_is_24h_style();
@@ -419,7 +424,7 @@ static void prv_apply_hour_cut(void) {
     s_adv = s_b_adv80; s_lsb = s_b_lsb80; s_rsb = s_b_rsb80;
     s_top = s_b_top80; s_bw = s_b_w80; s_bh = s_b_h80;
     s_hour_ink_half = BMP_CAP_80 / 2.0f; s_hour_mid = BMP_MID_80;
-  } else if (s_hour_size == HOUR_LARGE && !s_hour_24h) {
+  } else if (s_hour_size == HOUR_LARGER) {
     cut = 2;
     s_adv = s_b_adv60; s_lsb = s_b_lsb60; s_rsb = s_b_rsb60;
     s_top = s_b_top60; s_bw = s_b_w60; s_bh = s_b_h60;
@@ -475,10 +480,11 @@ static void prv_apply_minute_cut(void) {
   }
 }
 
-// The largest hour numbers stand where the circle would be, so the setting
-// yields to them instead of the two overlapping.
+// The two upper hour sizes stand where the circle would be, so the setting
+// yields to them instead of the two overlapping. It is left alone by this and
+// takes effect again as soon as the hours come back down.
 static bool prv_minute_visible(void) {
-  return s_show_minute && s_hour_size != HOUR_HUGE;
+  return s_show_minute && s_hour_size < HOUR_LARGER;
 }
 
 // Square root by Newton iteration, seeded by halving the exponent in place.
@@ -1108,12 +1114,6 @@ static void prv_battery_handler(BatteryChargeState charge) {
 }
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
-  // The clock style is a system setting with no event of its own, and it
-  // decides how wide the widest hour is ("20" against "10"), so the large cut
-  // is re-picked when it changes under us.
-  if (s_hour_size == HOUR_LARGE && clock_is_24h_style() != s_hour_24h) {
-    prv_apply_hour_cut();
-  }
   prv_update_time();
   prv_set_rotc();
   layer_mark_dirty(s_dial_layer);
@@ -1208,12 +1208,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   t = dict_find(iter, MESSAGE_KEY_HOUR_SIZE);
   if (t) {
     int32_t v = prv_tuple_int(t);
-    uint8_t size = (v == HOUR_LARGE || v == HOUR_HUGE) ? v : HOUR_STD;
+    uint8_t size = (v >= HOUR_STD && v <= HOUR_HUGE) ? v : HOUR_STD;
     if (size != s_hour_size) {
       s_hour_size = size;
       prv_apply_hour_cut();
     }
-    persist_write_int(PERSIST_KEY_HOUR_SIZE, s_hour_size);
+    persist_write_int(PERSIST_KEY_HOUR_SIZE_4, s_hour_size);
   }
 
   t = dict_find(iter, MESSAGE_KEY_SCALE_STYLE);
@@ -1313,8 +1313,17 @@ static void prv_init(void) {
       ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
   s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)
       ? persist_read_bool(PERSIST_KEY_MINUTE_COLON) : true;
-  s_hour_size = persist_exists(PERSIST_KEY_HOUR_SIZE)
-      ? (uint8_t)persist_read_int(PERSIST_KEY_HOUR_SIZE) : HOUR_STD;
+  if (persist_exists(PERSIST_KEY_HOUR_SIZE_4)) {
+    s_hour_size = (uint8_t)persist_read_int(PERSIST_KEY_HOUR_SIZE_4);
+  } else if (persist_exists(PERSIST_KEY_HOUR_SIZE)) {
+    // Upgrade from the three-step scale, where 2 was the biggest cut and is
+    // now 3. Carried over rather than reset: the step below it did not exist,
+    // so there is no value the old 2 could honestly mean but the new 3.
+    uint8_t old = (uint8_t)persist_read_int(PERSIST_KEY_HOUR_SIZE);
+    s_hour_size = old == 2 ? HOUR_HUGE : old;
+  } else {
+    s_hour_size = HOUR_STD;
+  }
   s_accent = persist_exists(PERSIST_KEY_ACCENT)
       ? GColorFromHEX(persist_read_int(PERSIST_KEY_ACCENT)) : GColorRed;
 

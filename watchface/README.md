@@ -132,26 +132,30 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   other anything. (The message and persist keys read `SCALE_STYLE`; a watch
   that still holds the older `FINE_TICKS` boolean is upgraded on the next
   start, off to Classic and on to Tenths.)
-- **Hour numbers** — standard, large or largest (default standard). The
-  numbers hang from the same line under the ticks and grow inwards, so what
-  limits them is not the scale but the minute circle: a number grows sideways
-  as well, and at the top of the hour it shares its angle with the circle.
-  Simulated over every minute of the day, the largest cut that never touches
-  it is 60 on a 12-hour dial (42 px digits against the standard 24) and 48 on
-  a 24-hour one (34 px), where the widest hour reads "20" rather than "10" —
-  which is why **large** is two cuts, picked from the clock style. **Largest**
-  goes past that to 56 px and turns the minute circle off to make the room;
-  there the limit is the neighbouring hour instead. The minute circle setting
-  is left alone by this and takes effect again as soon as the hours come back
-  down. Both limits are simulated over every hour and every minute, in screen
+- **Hour numbers** — standard (24 px), large (34), larger (42) or largest (56),
+  default standard, one per generated cut. The numbers hang from the same line
+  under the ticks and grow inwards, so what limits them is not the scale but
+  the minute circle: a number grows sideways as well, and near the top of the
+  hour it shares its angle with the circle. **Large** is the biggest that still
+  clears it, and it clears it on any dial — 42 px would pass on a 12-hour dial
+  and fail on a 24-hour one, where the widest hour reads "20" rather than "10",
+  and one setting meaning two different sizes depending on a system preference
+  is worse than stopping a step earlier. **Larger** and **largest** turn the
+  minute circle off to make the room; past that the limit is the neighbouring
+  hour, which both clear on either dial. The minute circle setting itself is
+  left alone and takes effect again as soon as the hours come back down.
+
+  Both limits are simulated over every hour and every minute, in screen
   coordinates — the ink boxes are axis-aligned on the display, so the gap
   between two of them is not invariant under rotation, and measuring it
   relative to the scale is the same as assuming the hand points at twelve.
-  Tightest passes: large on a 12-hour dial, 7.3 px from the circle ("10" at
-  9:58); largest on a 24-hour dial, 7.5 px from its neighbour ("22" beside
-  "23"). Both are floors — the model gives each number a solid box, and a digit
-  does not fill its corners, so the rendered gap runs about a pixel wider than
-  the prediction.
+  Tightest passes: large, 14.2 px from the circle on a 24-hour dial; largest,
+  7.5 px from its neighbour, "22" beside "23". Both are floors — the model
+  gives each number a solid box, and a digit does not fill its corners, so the
+  rendered gap runs about a pixel wider than the prediction. (The stored
+  setting moved to its own key when the scale grew a fourth step; a watch
+  holding the old three-step value has its 2 read as the new 3, the only value
+  it can honestly mean.)
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
 - **Colon before the minute** — default on. Off, the circle shows the bare
   minute in a larger cut: 21 px tall against 18 with the colon, still under the
