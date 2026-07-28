@@ -321,6 +321,17 @@ static const uint8_t s_m_w30[10] = {17, 9, 17, 16, 18, 16, 16, 17, 15, 16};
 static const uint8_t s_m_h30[10] = {23, 22, 22, 23, 21, 22, 22, 21, 23, 22};
 #define BMP_CAP_30 21  // flat cap height, the optical band
 #define BMP_MID_30 11   // top line down to the middle of it
+// One pixel of deliberate error, and it is not a rounding slip — leave it in.
+// The minute measures centered in its circle: the ring's hole and the ink
+// agree on the same middle row to within half a pixel, verified on the
+// framebuffer. It still reads as sitting low, which is what geometric
+// centering inside a closed shape does to the eye, and the colon makes it
+// worse by hanging its weight below the digits' middle. So the run is lifted a
+// pixel off the geometric center on purpose.
+// The hour numbers are not: they hang free from the scale line with no shape
+// around them, and there is no frame for the eye to judge them against.
+#define MIN_OPTICAL_LIFT 1
+
 static GBitmap *s_digit_bmp[10];
 static GBitmap *s_min_bmp[11];
 
@@ -671,7 +682,7 @@ static void prv_draw_minute_circle(GContext *ctx) {
   int16_t ink_l = s_mlsb[ix[0]];
   int16_t ink_r = adv - s_mrsb[ix[n - 1]];
   int16_t pen = mc.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f);
-  int16_t cap = mc.y - s_min_mid;
+  int16_t cap = mc.y - s_min_mid - MIN_OPTICAL_LIFT;
   graphics_context_set_compositing_mode(ctx, GCompOpSet);
   for (unsigned i = 0; i < n; i++) {
     uint8_t d = ix[i];

@@ -61,6 +61,15 @@ a pixel when they are wrong:
   second puts the run a row off whenever the cap height is odd, which is how
   the bare minute ended up a pixel high before it was measured.
 
+Once both were right the minute measured centred — the ring's hole and the ink
+agreeing on the same middle row to within half a pixel — and it still read as
+sitting low. That is what geometric centring inside a closed shape does to the
+eye, and the colon adds to it by hanging its weight below the digits' middle.
+`MIN_OPTICAL_LIFT` raises the run one pixel off the geometric centre on
+purpose. It is a correction, not a rounding slip: take it out and the minute
+looks low again. The hour numbers get none of it — they hang free from the
+scale line with no shape around them for the eye to judge against.
+
 The pill is still set from a font, and still 1-bit — it carries letters in
 every language the watch speaks, which is a different order of work from ten
 digits and a colon.
@@ -127,8 +136,9 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   minute in a larger cut: 21 px tall against 18 with the colon, still under the
   24 px of the hour numbers. The circle sets that ceiling, not the hour. Walked
   over all sixty minutes against the outermost covered pixel, both cuts clear
-  the ring by 1.6 px — the ink box alone would put the bare cut at 0.1, but a
-  digit does not fill its corners and it is the corner the box measures.
+  the ring by 1.2 px with the optical lift applied — the ink box alone would put
+  the bare cut at 0.1, but a digit does not fill its corners and it is the
+  corner the box measures.
 - **Hand** — how far it reaches: a fine needle tip past the hour marks
   (default), the same needle stopping just short of the scale, or a bar across
   the whole dial. The short needle ends 4.5 units (5 px) inside the scale
