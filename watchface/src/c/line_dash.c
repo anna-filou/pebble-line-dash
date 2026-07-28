@@ -31,8 +31,6 @@
 #include <locale.h>
 #include "message_keys.auto.h"
 
-#define MEASURE 0     // 1 = draw only the minute circle, for centering measurements
-
 // --- Design constants (Bangle.js 176 px reference) ---
 // The reference height the constants are expressed in; s_scale maps it onto
 // the short display edge. gabbro uses a larger reference so its 260 px render
@@ -195,7 +193,6 @@ typedef enum {
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_minute_colon; // prefix the minute with a colon, smaller type
 static uint8_t s_hour_size; // HourSize: which hour cut is in use
-static bool s_hour_24h;     // clock style the resident cut was chosen for
 static bool s_pill_battery;  // enable the battery page
 static bool s_shake_pill;    // let a wrist shake bring the pill up at all
 static time_t s_last_tap;    // for spotting sustained motion
@@ -231,10 +228,17 @@ static GPath *s_bar_path;
 static GPoint s_bolt_points[6];
 static GPath *s_bolt_path;
 
+// The one time reading a frame is built from. Everything drawn — the hand
+// angle, the hour neighborhood, the minute in the circle, the date on the pill
+// — comes out of this, so a frame cannot straddle a minute boundary with the
+// hand at one value and the digits at the next. Refreshed on every tick and
+// once at startup, which is as often as anything on the dial changes.
+static struct tm s_now;
+
 static void prv_update_time(void) {
   time_t t = time(NULL);
-  struct tm *lt = localtime(&t);
-  s_angle = 30.0f * (lt->tm_hour % 12) + lt->tm_min / 2.0f;
+  s_now = *localtime(&t);
+  s_angle = 30.0f * (s_now.tm_hour % 12) + s_now.tm_min / 2.0f;
 }
 
 // Mirrors line_dash's rotatePoints(): rotate scale-space point (px, py) in
@@ -352,18 +356,34 @@ static const uint8_t s_m_h30[10] = {23, 22, 22, 23, 21, 22, 22, 21, 23, 22};
 static GBitmap *s_digit_bmp[10];
 static GBitmap *s_min_bmp[11];
 
-// The minute cut in use, picked by the colon setting
-static const uint8_t *s_madv = s_m_adv25, *s_mtop = s_m_top25;
-static const uint8_t *s_mw = s_m_w25, *s_mh = s_m_h25;
-static const int8_t *s_mlsb = s_m_lsb25, *s_mrsb = s_m_rsb25;
-static uint8_t s_min_mid = BMP_MID_25;
+// One cut, gathered: the six metric tables above plus the two horizontal lines
+// that go with them. The drawing code takes a Cut and never learns which one it
+// has, so the hours and the minute share every routine below and a new size is
+// a row in a table rather than a branch to remember.
+typedef struct {
+  const uint8_t *adv, *top, *w, *h;
+  const int8_t *lsb, *rsb;
+  uint8_t cap;  // flat cap height, the optical band
+  uint8_t mid;  // top line down to the middle of that band
+} Cut;
 
-// Whichever cut is in use, so the drawing code stays free of the branch
-static const uint8_t *s_adv = s_b_adv34, *s_top = s_b_top34;
-static const uint8_t *s_bw = s_b_w34, *s_bh = s_b_h34;
-static const int8_t *s_lsb = s_b_lsb34, *s_rsb = s_b_rsb34;
-static float s_hour_ink_half = BMP_CAP_34 / 2.0f;
-static uint8_t s_hour_mid = BMP_MID_34;
+// Indexed by HourSize — the enum is numbered to match, so the setting is the
+// index and there is nothing to keep in step.
+static const Cut s_hour_cuts[4] = {
+  {s_b_adv34, s_b_top34, s_b_w34, s_b_h34, s_b_lsb34, s_b_rsb34, BMP_CAP_34, BMP_MID_34},
+  {s_b_adv48, s_b_top48, s_b_w48, s_b_h48, s_b_lsb48, s_b_rsb48, BMP_CAP_48, BMP_MID_48},
+  {s_b_adv60, s_b_top60, s_b_w60, s_b_h60, s_b_lsb60, s_b_rsb60, BMP_CAP_60, BMP_MID_60},
+  {s_b_adv80, s_b_top80, s_b_w80, s_b_h80, s_b_lsb80, s_b_rsb80, BMP_CAP_80, BMP_MID_80},
+};
+// With the colon first, without it second — the order the colon setting picks
+// them in.
+static const Cut s_min_cuts[2] = {
+  {s_m_adv25, s_m_top25, s_m_w25, s_m_h25, s_m_lsb25, s_m_rsb25, BMP_CAP_25, BMP_MID_25},
+  {s_m_adv30, s_m_top30, s_m_w30, s_m_h30, s_m_lsb30, s_m_rsb30, BMP_CAP_30, BMP_MID_30},
+};
+// The cuts in use, so the drawing code stays free of the settings
+static const Cut *s_hcut = &s_hour_cuts[0];
+static const Cut *s_mcut = &s_min_cuts[0];
 
 // The forty digit images, by cut and then by digit: resource ids are macros,
 // so they have to be spelled out.
@@ -417,29 +437,10 @@ static const uint32_t s_digit_res[4][10] = {
  * fill its corners, so the rendered gap runs about a pixel wider.
  */
 static void prv_apply_hour_cut(void) {
-  s_hour_24h = clock_is_24h_style();
-  unsigned cut;
-  if (s_hour_size == HOUR_HUGE) {
-    cut = 3;
-    s_adv = s_b_adv80; s_lsb = s_b_lsb80; s_rsb = s_b_rsb80;
-    s_top = s_b_top80; s_bw = s_b_w80; s_bh = s_b_h80;
-    s_hour_ink_half = BMP_CAP_80 / 2.0f; s_hour_mid = BMP_MID_80;
-  } else if (s_hour_size == HOUR_LARGER) {
-    cut = 2;
-    s_adv = s_b_adv60; s_lsb = s_b_lsb60; s_rsb = s_b_rsb60;
-    s_top = s_b_top60; s_bw = s_b_w60; s_bh = s_b_h60;
-    s_hour_ink_half = BMP_CAP_60 / 2.0f; s_hour_mid = BMP_MID_60;
-  } else if (s_hour_size == HOUR_LARGE) {
-    cut = 1;
-    s_adv = s_b_adv48; s_lsb = s_b_lsb48; s_rsb = s_b_rsb48;
-    s_top = s_b_top48; s_bw = s_b_w48; s_bh = s_b_h48;
-    s_hour_ink_half = BMP_CAP_48 / 2.0f; s_hour_mid = BMP_MID_48;
-  } else {
-    cut = 0;
-    s_adv = s_b_adv34; s_lsb = s_b_lsb34; s_rsb = s_b_rsb34;
-    s_top = s_b_top34; s_bw = s_b_w34; s_bh = s_b_h34;
-    s_hour_ink_half = BMP_CAP_34 / 2.0f; s_hour_mid = BMP_MID_34;
-  }
+  // A stored setting from a future version, or a corrupt one, falls back to the
+  // smallest rather than indexing past the table.
+  unsigned cut = s_hour_size <= HOUR_HUGE ? s_hour_size : HOUR_STD;
+  s_hcut = &s_hour_cuts[cut];
   for (unsigned d = 0; d < 10; d++) {
     gbitmap_destroy(s_digit_bmp[d]);  // null on the first call, which is fine
     s_digit_bmp[d] = gbitmap_create_with_resource(s_digit_res[cut][d]);
@@ -465,15 +466,7 @@ static const uint32_t s_min_res[2][11] = {
 static void prv_apply_minute_cut(void) {
   unsigned cut = s_minute_colon ? 0 : 1;
   unsigned n = s_minute_colon ? 11 : 10;
-  if (s_minute_colon) {
-    s_madv = s_m_adv25; s_mlsb = s_m_lsb25; s_mrsb = s_m_rsb25;
-    s_mtop = s_m_top25; s_mw = s_m_w25; s_mh = s_m_h25;
-    s_min_mid = BMP_MID_25;
-  } else {
-    s_madv = s_m_adv30; s_mlsb = s_m_lsb30; s_mrsb = s_m_rsb30;
-    s_mtop = s_m_top30; s_mw = s_m_w30; s_mh = s_m_h30;
-    s_min_mid = BMP_MID_30;
-  }
+  s_mcut = &s_min_cuts[cut];
   for (unsigned d = 0; d < 11; d++) {
     gbitmap_destroy(s_min_bmp[d]);
     s_min_bmp[d] = d < n ? gbitmap_create_with_resource(s_min_res[cut][d]) : NULL;
@@ -527,18 +520,65 @@ static float prv_hand_tip(void) {
  * the digits and on the angle: a lone "9" ends up further from its tick than a
  * "10", and off the vertical the number pulls away again as the tick reaches
  * for a narrower part of the glyph run. So the distance is measured from the
- * outline instead of the center: `half_w_px` and `s_hour_ink_half` span the ink
- * box, and `r` is its extent along the tick direction. The box counts as a
+ * outline instead of the center: `half_w_px` and half the cut's cap height span
+ * the ink box, and `r` is its extent along the tick direction. The box counts as a
  * superellipse (n = 4) rather than a rectangle — a rectangle would hand the
  * diagonal positions the distance to an empty box corner and push them in.
  */
 static float prv_num_radius(float deg, float half_w_px) {
   int32_t ta = DEG_TO_TRIGANGLE(deg);
   float tx = prv_abs((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
-  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / s_hour_ink_half;
+  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / (s_hcut->cap / 2.0f);
   float tx2 = tx * tx, ty2 = ty * ty;
   float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
   return R_TICK_INNER - C_NUM_GAP - r / s_scale;
+}
+
+/**
+ * Ink edges of a run of glyphs, measured from the pen: where the first glyph's
+ * outline starts and where the last one's ends. The cuts have no kerning, so
+ * this is the advances summed and the outer two bearings taken off. The
+ * bearings are signed — a "7" at the larger cuts hangs its flag past the
+ * advance width.
+ */
+static void prv_run_ink(const Cut *cut, const uint8_t *ix, unsigned n,
+                        int16_t *ink_l, int16_t *ink_r) {
+  int16_t adv = 0;
+  for (unsigned i = 0; i < n; i++) {
+    adv += cut->adv[ix[i]];
+  }
+  *ink_l = cut->lsb[ix[0]];
+  *ink_r = adv - cut->rsb[ix[n - 1]];
+}
+
+/**
+ * Blits a run of glyphs with its ink box centered on `center`, `lift` pixels
+ * above it. The glyphs go down from a pen rather than through the layout
+ * engine: what has to sit on the anchor is the ink, and centering the advance
+ * width instead would put a lopsided digit like "5" (2 px of bearing on the
+ * left, 1 on the right) a pixel and a half off.
+ *
+ * The cap line goes `cut->mid` above the anchor and every glyph hangs from it
+ * by its own offset, so the round digits keep the overshoot the flat ones do
+ * not have. Compositing is GCompOpSet: the glyphs are white with an alpha ramp
+ * rather than white pre-mixed against black, so nothing boxes them in where
+ * they meet more than the background.
+ */
+static void prv_blit_run(GContext *ctx, const Cut *cut, GBitmap *const *bmp,
+                         const uint8_t *ix, unsigned n, GPoint center,
+                         int16_t lift) {
+  int16_t ink_l, ink_r;
+  prv_run_ink(cut, ix, n, &ink_l, &ink_r);
+  int16_t pen = center.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f);
+  int16_t cap = center.y - cut->mid - lift;
+  graphics_context_set_compositing_mode(ctx, GCompOpSet);
+  for (unsigned i = 0; i < n; i++) {
+    uint8_t d = ix[i];
+    graphics_draw_bitmap_in_rect(
+        ctx, bmp[d], GRect(pen + cut->lsb[d], cap + cut->top[d],
+                           cut->w[d], cut->h[d]));
+    pen += cut->adv[d];
+  }
 }
 
 // One mark of the scale: a stroke of `len` centered on C_MARK_MID at `deg`.
@@ -655,35 +695,21 @@ static void prv_draw_hour(GContext *ctx, int raw) {
     }
   }
 
-  // Hour number inside the ticks, its ink a fixed gap away from the tick.
-  // The glyphs go down from a pen rather than through the layout engine: the
-  // ink box is what has to sit on the anchor, and a lopsided digit like "5"
-  // (2 px of bearing on the left, 1 on the right) would land 1.5 px off if the
-  // advance width were centered instead.
+  // Hour number inside the ticks, its ink a fixed gap away from the tick. The
+  // radius needs the ink width, so the run is measured before it is placed.
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", disp);
-  int16_t adv = 0;
-  const char *c = buf;
-  for (; *c; c++) {
-    adv += s_adv[*c - '0'];
+  uint8_t ix[3];
+  unsigned n = 0;
+  for (const char *c = buf; *c; c++) {
+    ix[n++] = *c - '0';
   }
-  int16_t ink_l = s_lsb[(int)buf[0] - '0'];
-  int16_t ink_r = adv - s_rsb[(int)c[-1] - '0'];
+  int16_t ink_l, ink_r;
+  prv_run_ink(s_hcut, ix, n, &ink_l, &ink_r);
   GPoint np = prv_rot(0, -prv_num_radius(a, (ink_r - ink_l) / 2.0f), a);
-  // The pen sits where the first glyph's bearing is measured from, and each
-  // digit steps it on by its advance. The cap line goes half the cap height
-  // above the anchor and every glyph hangs from it by its own offset, so the
-  // round digits keep the overshoot the flat ones do not have.
-  int16_t pen = np.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f);
-  int16_t cap = np.y - s_hour_mid;
-  graphics_context_set_compositing_mode(ctx, GCompOpSet);
-  for (c = buf; *c; c++) {
-    int d = *c - '0';
-    graphics_draw_bitmap_in_rect(
-        ctx, s_digit_bmp[d],
-        GRect(pen + s_lsb[d], cap + s_top[d], s_bw[d], s_bh[d]));
-    pen += s_adv[d];
-  }
+  // No optical lift here: the numbers hang free from the scale line with no
+  // shape around them for the eye to judge against.
+  prv_blit_run(ctx, s_hcut, s_digit_bmp, ix, n, np, 0);
 }
 
 /**
@@ -702,36 +728,16 @@ static void prv_draw_minute_circle(GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_circle(ctx, mc, r_in);
 
-  time_t t = time(NULL);
-  struct tm *lt = localtime(&t);
-  // The colon is index 10 of its cut, so the string carries glyph indices
-  // rather than characters and the pen loop stays the same as the hour's.
+  // The colon is index 10 of its cut, so the run carries glyph indices rather
+  // than characters and goes down through the same routine as the hour's.
   uint8_t ix[3];
   unsigned n = 0;
   if (s_minute_colon) {
     ix[n++] = 10;
   }
-  ix[n++] = lt->tm_min / 10;
-  ix[n++] = lt->tm_min % 10;
-
-  int16_t adv = 0;
-  for (unsigned i = 0; i < n; i++) {
-    adv += s_madv[ix[i]];
-  }
-  // Centered on the ink, not on the advance width: with a colon in front the
-  // two differ by more than a pixel, and the circle leaves no room to waste.
-  int16_t ink_l = s_mlsb[ix[0]];
-  int16_t ink_r = adv - s_mrsb[ix[n - 1]];
-  int16_t pen = mc.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f);
-  int16_t cap = mc.y - s_min_mid - MIN_OPTICAL_LIFT;
-  graphics_context_set_compositing_mode(ctx, GCompOpSet);
-  for (unsigned i = 0; i < n; i++) {
-    uint8_t d = ix[i];
-    graphics_draw_bitmap_in_rect(
-        ctx, s_min_bmp[d],
-        GRect(pen + s_mlsb[d], cap + s_mtop[d], s_mw[d], s_mh[d]));
-    pen += s_madv[d];
-  }
+  ix[n++] = s_now.tm_min / 10;
+  ix[n++] = s_now.tm_min % 10;
+  prv_blit_run(ctx, s_mcut, s_min_bmp, ix, n, mc, MIN_OPTICAL_LIFT);
 }
 
 // Uppercases in place, including UTF-8 Latin-1-supplement letters (ä→Ä …),
@@ -776,11 +782,9 @@ static GColor prv_batt_color(int pct) {
  */
 static void prv_pill_draw(Layer *layer, GContext *ctx) {
   graphics_context_set_antialiased(ctx, true);
-  time_t t = time(NULL);
-  struct tm *lt = localtime(&t);
   char wday[24], date[16];
-  strftime(wday, sizeof(wday), "%A", lt);
-  strftime(date, sizeof(date), "%d %b", lt);
+  strftime(wday, sizeof(wday), "%A", &s_now);
+  strftime(date, sizeof(date), "%d %b", &s_now);
   prv_upcase(wday);
   prv_upcase(date);
 
@@ -865,11 +869,8 @@ static void prv_pill_draw(Layer *layer, GContext *ctx) {
 static void prv_dial_draw(Layer *layer, GContext *ctx) {
   graphics_context_set_antialiased(ctx, true);
 
-#if !MEASURE
-  time_t t = time(NULL);
-  int h = localtime(&t)->tm_hour;
   for (int i = -2; i <= 2; i++) {
-    prv_draw_hour(ctx, h + i);
+    prv_draw_hour(ctx, s_now.tm_hour + i);
   }
 
   // Hand on top of the scale
@@ -888,7 +889,6 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
     graphics_draw_line(ctx, s_rotc,
                        prv_rot(0, -(prv_hand_tip() - C_HAND_W / 2), s_angle));
   }
-#endif
 
   // The minute circle pauses while the pill is up — a half-covered ring
   // peeking out behind the pill looks accidental
@@ -1017,8 +1017,7 @@ static bool prv_pill_open(void) {
     layer_mark_dirty(s_dial_layer);  // pause the minute circle right away
   }
   s_pill_page_batt = false;  // a fresh pill always opens on the date
-  s_fill = 0.0f;
-  s_fill_anim = NULL;        // cleared by the unschedule_all above
+  s_fill = 0.0f;             // s_fill_anim was cleared by the unschedule above
   s_pill_state = PILL_IN;
   prv_pill_slide(true);
   return true;
@@ -1285,10 +1284,18 @@ static void prv_window_unload(Window *window) {
   }
 }
 
+// Settings arriving over app message are checked against their enum before
+// they are stored; ones read back out of the persist store are not, and a
+// downgrade or a corrupt slot would otherwise select a dial nobody drew.
+static uint8_t prv_clamp(int32_t v, uint8_t max, uint8_t fallback) {
+  return (v >= 0 && v <= max) ? (uint8_t)v : fallback;
+}
+
 static void prv_init(void) {
   setlocale(LC_ALL, "");  // localized strftime for the date pill
   if (persist_exists(PERSIST_KEY_HAND_MODE)) {
-    s_hand_mode = persist_read_int(PERSIST_KEY_HAND_MODE);
+    s_hand_mode = prv_clamp(persist_read_int(PERSIST_KEY_HAND_MODE),
+                            HAND_SCALE, HAND_NEEDLE);
   } else {
     // Upgrade from when this was a plain "full length" toggle
     s_hand_mode = persist_read_bool(PERSIST_KEY_HAND_FULL) ? HAND_FULL : HAND_NEEDLE;
@@ -1298,7 +1305,8 @@ static void prv_init(void) {
   s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)
       ? persist_read_bool(PERSIST_KEY_PILL_BATTERY) : true;
   if (persist_exists(PERSIST_KEY_SCALE_STYLE)) {
-    s_scale_style = (uint8_t)persist_read_int(PERSIST_KEY_SCALE_STYLE);
+    s_scale_style = prv_clamp(persist_read_int(PERSIST_KEY_SCALE_STYLE),
+                              SCALE_QUARTERS, SCALE_QUARTERS);
   } else if (persist_exists(PERSIST_KEY_FINE_TICKS)) {
     // Upgrade from when this was a plain "fine ticks" toggle: off was the
     // classic dial, on was the tenths, and the enum is numbered to match. It
@@ -1314,7 +1322,8 @@ static void prv_init(void) {
   s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)
       ? persist_read_bool(PERSIST_KEY_MINUTE_COLON) : false;
   if (persist_exists(PERSIST_KEY_HOUR_SIZE_4)) {
-    s_hour_size = (uint8_t)persist_read_int(PERSIST_KEY_HOUR_SIZE_4);
+    s_hour_size = prv_clamp(persist_read_int(PERSIST_KEY_HOUR_SIZE_4),
+                            HOUR_HUGE, HOUR_STD);
   } else if (persist_exists(PERSIST_KEY_HOUR_SIZE)) {
     // Upgrade from the three-step scale, where 2 was the biggest cut and is
     // now 3. Carried over rather than reset: the step below it did not exist,
@@ -1338,8 +1347,7 @@ static void prv_init(void) {
   window_stack_push(s_window, true);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
   accel_tap_service_subscribe(prv_tap_handler);
-  BatteryChargeState batt = battery_state_service_peek();
-  s_was_plugged = batt.is_charging || batt.is_plugged;
+  s_was_plugged = prv_charging();
   battery_state_service_subscribe(prv_battery_handler);
 }
 
