@@ -76,12 +76,6 @@ pebble install --emulator emery   # or: gabbro
 - `app/` *(planned)* — gauge dashboards for steps, timer and heart rate, as a
   companion app: Pebble OS keeps watchfaces and watchapps apart
 
-**Credits** — Line Dash began as a
-[Bangle.js app](https://github.com/pagnotta/BangleApps/tree/master/apps/line_dash),
-following the Line Clock face by Paul Spenke. Platform scaling informed by
-[Chronology](https://github.com/arfct/chronology-watchface) by Nicholas
-Jitkoff. Set in Jost and Montserrat, both SIL OFL.
-
 **License** — [MIT](LICENSE)
 
 <p align="center">
