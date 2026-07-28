@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""Render the hour digits as antialiased bitmaps.
+"""Render the dial digits as antialiased bitmaps.
 
-Pebble's font pipeline rasters TTFs to 1 bpp — `fontgen.py` loads every glyph
-with FT_LOAD_MONOCHROME | FT_LOAD_TARGET_MONO and there is no switch. Text on
-the watch therefore has hard edges. The one way around it is to stop using the
-font system for the dial numbers and blit bitmaps instead.
+Pebble's font pipeline rasters TTFs to one bit per pixel, so text on the watch
+has hard edges and there is no setting that changes it. The dial numbers
+therefore bypass the font system: they are rendered here in greyscale and
+blitted from bitmaps at runtime.
 
 The display carries 2 bits per channel, so coverage is quantised to the four
-levels it can show. The glyphs go out as white with an alpha ramp rather than
-white pre-mixed against black: the hand and the minute circle pass under the
-numbers, and pre-mixed grey would fringe them wherever they overlap.
+levels it can show. The glyphs are written as white with an alpha ramp rather
+than white pre-mixed against black, because the hand and the minute circle pass
+under the numbers and pre-mixed grey would fringe them where they overlap.
 
-Run from the watchface directory:
+Run from the watchface directory, with the SDK's own interpreter — freetype-py
+lives there:
 
-    ../../.local/share/pebble-sdk/SDKs/4.17/.venv/bin/python \
+    ~/.local/share/pebble-sdk/SDKs/4.17/.venv/bin/python \
         tools/make_digit_bitmaps.py
 
-It writes resources/images/digit_<n>.png and prints the metric table to paste
-into line_dash.c.
+It writes resources/images/digit_<ppem>_<index>.png and prints the metric
+tables to paste into line_dash.c.
 """
 import os
 import struct
@@ -25,8 +26,7 @@ import zlib
 
 FONT = "resources/fonts/Jost-Medium.ttf"
 OUT = "resources/images"
-# The four hour cuts: standard, large on a 24-hour dial, large on a 12-hour
-# one, and largest. Digits come out 24 / 34 / 42 / 56 px tall.
+# The four hour cuts, giving digits 24 / 34 / 42 / 56 px tall.
 PPEMS = (34, 48, 60, 80)
 # The minute in the circle: the colon costs room, so the bare form gets the
 # larger cut. Index 10 of the 25 set is the colon.
@@ -39,14 +39,14 @@ def render(ppem, chars="0123456789"):
     """Rasterise the run in 8-bit greyscale, return per-glyph coverage and metrics."""
     face = freetype.Face(FONT)
     face.set_pixel_sizes(0, ppem)
-    # Jost's cap height is 0.7 em, so it lands on a pixel boundary only at
-    # multiples of 10 ppem. Anywhere else the flat digits come out with a
-    # half-covered top row against a solid baseline, and the digit reads as
-    # sitting low in its box — at 25 ppem the top row is 50 % against 100 % at
-    # the bottom. Squeezing the outline vertically onto the grid, which is what
-    # a hinted font would do, gives both edges back for at most 3 % of the
-    # height. The transform is vertical only, so the advance widths and the
-    # side bearings are untouched.
+    # Jost's cap height is 0.7 em, so it falls on a pixel boundary only at
+    # multiples of 10 ppem. At any other size the flat digits come out with a
+    # half-covered top row against a solid baseline — 50 % against 100 % at
+    # 25 ppem — and the digit reads as sitting low in its box. Squeezing the
+    # outline vertically onto the grid, which is what a hinted font would do,
+    # gives both edges back at a cost of at most 3 % of the height. The
+    # transform is vertical only, so advance widths and side bearings are
+    # unaffected.
     face.load_char("4", freetype.FT_LOAD_NO_SCALE | freetype.FT_LOAD_NO_HINTING)
     cap = face.glyph.outline.get_bbox().yMax * ppem / face.units_per_EM
     face.set_transform(

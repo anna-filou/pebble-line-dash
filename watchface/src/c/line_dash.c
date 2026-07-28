@@ -1,28 +1,20 @@
 /**
  * Line Dash — analog watchface for Pebble Time 2 (emery) and Round 2 (gabbro).
  *
- * Port of the Bangle.js app "Line Dash" by pagnotta:
- * https://github.com/pagnotta/BangleApps/tree/master/apps/line_dash
+ * A one-hand dial: the hand stands still and the hour scale rolls past it. The
+ * scale sits on a circle whose center is C_RADIUS behind the screen center,
+ * opposite the hand, so the visible arc is nearly straight. Design constants
+ * are in reference units against a REF_H-tall screen and scaled at runtime, so
+ * one set of numbers serves both displays.
  *
- * Dial engine: the hour scale lives on a virtual circle whose center sits
- * `C_RADIUS` behind the screen center, opposite the hand direction. Per frame
- * the neighborhood of the current hour (+-2) is drawn from rotated points — a
- * direct port of the original rotatePoints() approach. That is a coarse cut:
- * it spans 120 degrees of scale while the display shows less than half of it,
- * so prv_draw_mark() drops the marks that land off screen. All design
- * constants are in Bangle.js reference units (176 px screen) and scaled by
- * `s_scale` at runtime. Every mark hangs inside the scale circle `C_MARK_MID`
- * with its outer end on that line, so the marks share one edge and the scale
- * reads as a ruler. Most are round-capped strokes (pill shape); the hour and
- * half hour of the fine scale are filled quads, for square ends.
+ * A pill slides in from the top on a wrist shake, showing the date; a second
+ * shake turns it into a battery gauge.
  *
- * Overlay: a pill on its own layer slides in from the top on a wrist shake and
- * leaves again on a timeout, showing the localized date. A second shake morphs
- * it into a battery gauge — same shell, the level sweeping in from the left.
- * On the charger that gauge becomes the resting state and stays up; since
- * watchfaces receive no button events, the shake doubles as the back button
- * there and walks gauge -> date -> bare dial. The pill state machine
- * (`s_pill_state`, `s_pill_page_batt`, `s_charge_dismissed`) drives all of it.
+ * Sections: design constants, settings and state, geometry, type, dial, date
+ * pill, pill animation and state, services, and setup at the end.
+ *
+ * @author Patrick Heeren (pagnotta)
+ * @license MIT
  */
 
 #include <pebble.h>
@@ -31,17 +23,20 @@
 #include <locale.h>
 #include "message_keys.auto.h"
 
-// --- Design constants (Bangle.js 176 px reference) ---
-// The reference height the constants are expressed in; s_scale maps it onto
-// the short display edge. gabbro uses a larger reference so its 260 px render
-// at the same scale as emery (260/229 = 200/176) instead of 30 % larger —
-// same stroke weights on both, and the bigger display shows more of the dial
-// rather than a magnified crop of it.
+// ==========================================================================
+// Design constants, in reference units
+// ==========================================================================
+
+// s_scale maps this height onto the short display edge. gabbro uses a larger
+// reference so that its 260 px render at emery's scale rather than 30 % larger:
+// stroke weights match on both, and the bigger display shows more of the dial
+// instead of a magnified crop of it.
 #if PBL_DISPLAY_WIDTH == 260
 #define REF_H 229.0f
 #else
 #define REF_H 176.0f
 #endif
+// --- Dial ---
 #define C_RADIUS 180.0f     // offset of the scale rotation center
 #define C_HOUR_LEN 24.0f    // full-hour mark, all three scales
 #define C_HOUR_SLEN 17.0f   // half-hour mark, all three scales
@@ -50,30 +45,23 @@
 #define C_HAND_FULL_W 8.0f  // full-length hand width (reads thinner on e-paper, so heavier)
 #define C_NUM_SIZE 22.0f    // minute circle radius
 
-// Fine tick style: the marks become bars coding the 60 / 30 / 10 minute steps,
-// for a more technical scale. Both styles share the hour and half-hour lengths
-// above, so they differ in what sits at the 10-minute step, not in how far the
-// scale reaches. Length alone does not carry the hour and half hour here — the
-// 10-minute bar is the finest mark on this scale, so those two also take the
-// weight of the needle, and they take it with square ends, drawn as filled
-// quads rather than as the round-capped strokes the rest of the dial uses.
-#define C_FINE_W 3.0f          // bar width, 10-minute marks
+// The ruled scales draw their subdivisions as thin bars. All three scales
+// share the hour and half-hour lengths above and differ only in what sits
+// between them. Length alone cannot rank the hour and half hour here, so on
+// these scales both also take the needle's weight and square ends.
+#define C_FINE_W 3.0f          // subdivision bar width
 #define C_FINE_HOUR_W 6.0f     // hour and half hour, at the needle weight
 #define C_FINE_TEN_LEN 10.0f   // 10-minute bar, tenths scale
 #define C_QUARTER_LEN 13.0f    // quarter past and to, quarters scale
 #define C_FIVE_LEN 6.0f        // 5-minute bar, quarters scale
 
-// The fine scale subdivides the ten minutes with a dot at the 5-minute step.
-// It used to be ruled down to the single minute, but one minute is only 2.3 px
-// of arc at the scale radius, so those marks had to be hairlines — and a
-// hairline is below what the e-paper resolves cleanly, leaving a grey band
-// rather than a ruler. A dot every five minutes lands 11 px apart and keeps
-// the full stroke weight. The classic scale stops at ten minutes: it is the
-// quieter dial, and that is the whole of the difference between the two.
-#define C_DOT5_W 3.0f          // 5-minute dot, fine scale only
+// The tenths scale marks five minutes with a dot rather than a bar: a fifth
+// bar length would have to be a hairline, finer than the display resolves
+// cleanly. A dot stays small while keeping the full stroke weight.
+#define C_DOT5_W 3.0f          // 5-minute dot, tenths scale only
 
-// Date pill overlay (wrist shake), port of drawOverlayPill()/drawDateOverlay().
-// Slides in from the top like a system notification and back out on timeout.
+// --- Date pill ---
+// Slides in from the top like a system notification.
 #define PILL_TIMEOUT_MS 5000
 #define PILL_SLIDE_MS 300
 #define PILL_FILL_MS 450      // battery level sweeping in / out
@@ -89,28 +77,18 @@
 #define C_BOLT_H 22.0f
 #define C_BOLT_GAP 6.0f       // space between the bolt and the percentage
 
-// Cycling and running keep the tap sensor firing, and every hit would bring
-// the pill back. A wrist turned to check the time comes in ones and twos with
-// quiet around it, so SHAKE_BURST_N taps spaced under SHAKE_BURST_S count as
-// sustained motion and the pill leaves. The limit sits above the two or three
-// taps that walking the pill through its pages takes.
-// Coming back out of that takes a longer calm, SHAKE_RELEASE_S: waiting at a
-// junction should not hand the pill back for the next stretch of road, while
-// four glances spread over minutes must not be mistaken for riding either —
-// which is why the two spans are separate.
+// Cycling and running keep the tap sensor firing. SHAKE_BURST_N taps spaced
+// less than SHAKE_BURST_S apart count as sustained motion and the pill leaves;
+// the count sits above the two or three taps it takes to page through it.
+// Coming back needs the longer calm of SHAKE_RELEASE_S, so a pause at a
+// junction does not hand the pill back for the next stretch of road.
 #define SHAKE_BURST_S 20
 #define SHAKE_BURST_N 4
 #define SHAKE_RELEASE_S 60
 
-// Element radii relative to C_RADIUS: the offsets fix each element's position
-// on screen, so C_RADIUS alone controls the curvature (field of view) of the
-// scale — smaller radius = stronger curvature = more hours visible.
-// The marks hang inside this circle, so it is their outer edge. It has come
-// back in from the rim by 4 units, and C_NUM_GAP gives up the same 4, so the
-// numbers stay exactly where they were while the scale draws closer to them.
-// The marks keep their lengths; it is the gap between their inner ends and the
-// numbers that closes. Both needle lengths follow the circle, so they shorten
-// with it and the tip gains that much clearance from the display edge.
+// Element radii relative to C_RADIUS. Each offset fixes that element's place
+// on screen, which leaves C_RADIUS alone in control of the curvature: a smaller
+// radius curves the scale more sharply and brings more hours into view.
 #define C_MARK_MID (C_RADIUS + 62.0f)  // scale circle the marks hang from
 #define C_NUM_GAP 10.0f                // radial gap from the number to the tick
 #define R_MINC (C_RADIUS - 54.0f)      // minute circle radius
@@ -118,41 +96,30 @@
 #define C_HAND_CLEAR 15.0f             // hand tip reach past the scale line
 #define C_HAND_TIP_BACK 4.5f           // short hand stops this far inside it
 
-// Typography: the dial is set in bundled Jost Medium (SIL OFL) — a geometric
-// sans like the system Bitham it started out with, but a weight lighter, which
-// sits better next to a scale drawn in hairlines. The system cuts could not
-// serve the minute anyway, having nothing small enough to keep it under the
-// hour.
-// The pill keeps Montserrat SemiBold, and that is deliberate: Jost draws its J
-// with a descender a third of the cap height deep, and the pill is the one
-// place where letters appear — French JEUDI and Spanish JUEVES would hang into
-// the date line below, and the month names (JAN, JUN, JUL) into the border.
-// Montserrat sets the J on the baseline, so the pill keeps its size.
-// DY places the visual glyph center on the anchor (measured in the emulator).
-// Both platforms now render at the same scale, so they share one set of cuts.
-// The minute in the circle comes from bitmaps like the hours; only the pill is
-// still set from a font, having letters in every language the watch speaks.
-// Two cuts: 25 with the colon, and without it the digits have the circle to
-// themselves and take 30 — 21 px tall against the hour's 24, so the minute
-// still reads as the smaller of the two. The circle sets that ceiling. Walking
-// all sixty minutes against the outermost covered pixel, both cuts clear the
-// ring by 1.6 px; the ink box alone would say 0.1, but a digit does not fill
-// its corners and the ring is what the corner would have to reach.
+// The pill is the only place set from a font, carrying letters in every
+// language the watch speaks. Its face differs from the dial's on purpose: the
+// dial face hangs its J below the baseline, where French JEUDI and the month
+// abbreviations JAN / JUN / JUL would drop into the line below.
+// DY is the distance from the top of the drawing box to the visual center of
+// the glyphs, which prv_draw_text_centered() places on its anchor.
 #define PILL_SMALL_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P24
 #define PILL_SMALL_DY 15
 #define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
 #define PILL_BIG_DY 19
 
-// --- Settings ---
+// ==========================================================================
+// Settings and state
+// ==========================================================================
+
 #define PERSIST_KEY_HAND_FULL 1
 #define PERSIST_KEY_ACCENT 2
 #define PERSIST_KEY_SHOW_MINUTE 3
 #define PERSIST_KEY_PILL_BATTERY 4
-#define PERSIST_KEY_FINE_TICKS 5   // retired; read once to upgrade to SCALE_STYLE
+#define PERSIST_KEY_FINE_TICKS 5   // no longer written; read to migrate to SCALE_STYLE
 #define PERSIST_KEY_SHAKE_PILL 6
 #define PERSIST_KEY_MINUTE_COLON 7
 #define PERSIST_KEY_HAND_MODE 8
-#define PERSIST_KEY_HOUR_SIZE 10  // retired; read once to upgrade to the four-step scale
+#define PERSIST_KEY_HOUR_SIZE 10  // no longer written; read to migrate to HOUR_SIZE_4
 #define PERSIST_KEY_HOUR_SIZE_4 12
 #define PERSIST_KEY_SCALE_STYLE 11
 
@@ -163,32 +130,30 @@ static GFont s_pill_small_font, s_pill_big_font;
 static enum { PILL_HIDDEN, PILL_IN, PILL_SHOWN, PILL_OUT } s_pill_state;
 static AppTimer *s_pill_timer;
 
-// Second shake turns the pill into a battery gauge: the shell keeps its size
-// and the level sweeps in from the left, so the pill morphs instead of being
-// replaced. s_fill is the animated 0..1 fraction of the level actually drawn.
+// s_fill is the animated 0..1 fraction of the battery level drawn so far,
+// s_fill_from and s_fill_to the ends of the running animation.
 static bool s_pill_page_batt;
 static float s_fill, s_fill_from, s_fill_to;
 static Animation *s_fill_anim;
 static bool s_was_plugged;      // last known plug state, to spot the transition
 static bool s_charge_dismissed; // gauge shaken away for this charging session
 
-// Hand shapes. 0 and 1 match the boolean this setting used to be, so a watch
-// that stored the old toggle keeps the hand it had.
+// Hand shapes. 0 and 1 are what PERSIST_KEY_HAND_FULL held as a boolean, so
+// that key migrates by being read as this enum.
 typedef enum {
   HAND_NEEDLE = 0,  // fine tip reaching past the marks
   HAND_FULL = 1,    // bar across the whole dial
-  HAND_SCALE = 2,   // tip stopping on the scale circle
+  HAND_SCALE = 2,   // tip stopping short of the scale circle
 } HandMode;
 static uint8_t s_hand_mode;
-// Hour number sizes, one per generated cut. The two upper ones stand where the
-// minute circle would be, so they drop it rather than letting the two collide.
-// Numbered so the stored setting can be carried over: the old scale ran
-// 0/1/2 with 2 meaning the biggest, which is now 3.
+// Hour number sizes, one per bitmap cut and numbered to match the index into
+// s_hour_cuts. The two upper sizes stand where the minute circle is, so
+// prv_minute_visible() drops it for them.
 typedef enum {
-  HOUR_STD = 0,     // 24 px digits, as the dial has always had them
-  HOUR_LARGE = 1,   // 34 px, the largest that clears the circle on any dial
-  HOUR_LARGER = 2,  // 42 px, the circle giving way
-  HOUR_HUGE = 3,    // 56 px
+  HOUR_STD = 0,     // 24 px digits
+  HOUR_LARGE = 1,   // 34 px, the largest that clears the minute circle
+  HOUR_LARGER = 2,  // 42 px, no minute circle
+  HOUR_HUGE = 3,    // 56 px, no minute circle
 } HourSize;
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_minute_colon; // prefix the minute with a colon, smaller type
@@ -198,11 +163,8 @@ static bool s_shake_pill;    // let a wrist shake bring the pill up at all
 static time_t s_last_tap;    // for spotting sustained motion
 static uint8_t s_tap_run;    // taps so far inside the burst window
 static bool s_shake_muted;   // sustained motion seen, waiting for calm
-// Three scales, each a finished thing rather than a switch to combine with
-// another: what the marks are made of and how far down they divide move
-// together, because a round-ended quarter ruler is nobody's design.
-// Stored under its own key; SCALE_CLASSIC is 0 so the boolean this replaced
-// maps straight onto it (off = classic, on = the tenths it used to draw).
+// Three complete scales rather than two switches to combine. 0 and 1 match the
+// boolean in PERSIST_KEY_FINE_TICKS, which migrates by being read as this enum.
 typedef enum {
   SCALE_CLASSIC = 0,   // round-ended marks, a dot at ten minutes, nothing below
   SCALE_TENTHS = 1,    // square bars, 60 / 30 / 10, a dot at five
@@ -228,12 +190,14 @@ static GPath *s_bar_path;
 static GPoint s_bolt_points[6];
 static GPath *s_bolt_path;
 
-// The one time reading a frame is built from. Everything drawn — the hand
-// angle, the hour neighborhood, the minute in the circle, the date on the pill
-// — comes out of this, so a frame cannot straddle a minute boundary with the
-// hand at one value and the digits at the next. Refreshed on every tick and
-// once at startup, which is as often as anything on the dial changes.
+// The single time reading a frame is built from — hand angle, hours, minute
+// and date all come out of this, so a frame cannot straddle a minute boundary.
+// Refreshed on every tick and once at startup.
 static struct tm s_now;
+
+// ==========================================================================
+// Geometry
+// ==========================================================================
 
 static void prv_update_time(void) {
   time_t t = time(NULL);
@@ -241,8 +205,7 @@ static void prv_update_time(void) {
   s_angle = 30.0f * (s_now.tm_hour % 12) + s_now.tm_min / 2.0f;
 }
 
-// Mirrors line_dash's rotatePoints(): rotate scale-space point (px, py) in
-// reference units by deg around the shifted scale center.
+// Rotates a point in reference units around the scale center, in screen pixels.
 static GPoint prv_rot(float px, float py, float deg) {
   int32_t ta = DEG_TO_TRIGANGLE(deg);
   float sv = (float)sin_lookup(ta) / TRIG_MAX_RATIO;
@@ -259,6 +222,29 @@ static void prv_set_rotc(void) {
                   s_h / 2 + (int16_t)(r * cos_lookup(ta) / TRIG_MAX_RATIO));
 }
 
+// Square root by Newton iteration, seeded by halving the exponent in place.
+// sqrtf() cannot be used: it reaches for an FPU that watch apps do not have.
+static float prv_sqrt(float v) {
+  if (v <= 0.0f) {
+    return 0.0f;
+  }
+  union { float f; uint32_t i; } u = { .f = v };
+  u.i = (u.i >> 1) + (127u << 22);
+  float x = u.f;
+  for (int i = 0; i < 4; i++) {
+    x = 0.5f * (x + v / x);
+  }
+  return x;
+}
+
+static float prv_abs(float v) {
+  return v < 0.0f ? -v : v;
+}
+
+// ==========================================================================
+// Type
+// ==========================================================================
+
 // Draws text with its visual center on `center`; dy = measured distance
 // from the drawing box top to the visual glyph center for that font. The box
 // spans a full screen width either side of the anchor: a fixed width would
@@ -271,20 +257,16 @@ static void prv_draw_text_centered(GContext *ctx, const char *str, GFont font,
                      GTextAlignmentCenter, NULL);
 }
 
-// The hour numbers are not set from the font at all but blitted from bitmaps,
-// so they can be antialiased: Pebble's font pipeline rasters every glyph to
-// 1 bpp (fontgen.py loads them with FT_LOAD_MONOCHROME and offers no way
-// around it), while a bitmap carries the four levels the display can show.
-// The glyphs are white with an alpha ramp rather than white pre-mixed against
-// black, so nothing boxes them in where they meet more than the background.
+// The dial numbers are blitted from bitmaps rather than set from a font, which
+// is what makes them antialiased: the font pipeline rasters glyphs to one bit
+// per pixel, while a bitmap carries the four levels the display can show.
 //
-// Metrics and images both come out of tools/make_digit_bitmaps.py, one set per
-// hour cut: advance width, the two side bearings, each glyph's drop below the
-// shared cap line, and its box. The ink box of any hour string follows from
-// them, the cut having no kerning. The bearings are signed — a "7" at the
-// larger cuts hangs its flag past the advance width. Both platforms render at
-// the same scale, so one set of pixel metrics serves emery and gabbro alike.
-// Generated by tools/make_digit_bitmaps.py — do not edit by hand.
+// Six tables describe each cut: advance width, the two side bearings, the drop
+// below the shared cap line, and the box width and height. There is no
+// kerning, so the ink extent of a string follows from these alone. The
+// bearings are signed.
+//
+// Generated by tools/make_digit_bitmaps.py — re-run it rather than editing.
 // 34 ppem, digits 26 px tall
 static const uint8_t s_b_adv34[10] = {21, 16, 21, 20, 21, 20, 21, 19, 20, 21};
 static const int8_t s_b_lsb34[10] = {1, 2, 0, 1, 0, 1, 1, 1, 1, 1};
@@ -322,8 +304,8 @@ static const uint8_t s_b_h80[10] = {58, 57, 57, 58, 56, 57, 57, 56, 59, 58};
 #define BMP_CAP_80 56  // flat cap height, the optical band
 #define BMP_MID_80 30   // top line down to the middle of it
 
-// The minute in the circle, same treatment: index 10 of the 25 set is the
-// colon, which hangs well below the cap line the digits share.
+// Cuts for the minute in the circle. Index 10 of the 25 ppem set is the colon,
+// which hangs well below the cap line the digits share.
 // 25 ppem, digits 20 px tall, index 10 is the colon
 static const uint8_t s_m_adv25[11] = {16, 12, 15, 14, 16, 15, 15, 14, 14, 15, 8};
 static const int8_t s_m_lsb25[11] = {1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 2};
@@ -342,24 +324,18 @@ static const uint8_t s_m_w30[10] = {17, 9, 17, 16, 18, 16, 16, 17, 15, 16};
 static const uint8_t s_m_h30[10] = {23, 22, 22, 23, 21, 22, 22, 21, 23, 22};
 #define BMP_CAP_30 21  // flat cap height, the optical band
 #define BMP_MID_30 11   // top line down to the middle of it
-// One pixel of deliberate error, and it is not a rounding slip — leave it in.
-// The minute measures centered in its circle: the ring's hole and the ink
-// agree on the same middle row to within half a pixel, verified on the
-// framebuffer. It still reads as sitting low, which is what geometric
-// centering inside a closed shape does to the eye, and the colon makes it
-// worse by hanging its weight below the digits' middle. So the run is lifted a
-// pixel off the geometric center on purpose.
-// The hour numbers are not: they hang free from the scale line with no shape
-// around them, and there is no frame for the eye to judge them against.
+// Deliberate one-pixel offset, not a rounding error: leave it in. Geometrically
+// the minute is centered in its circle and still reads as sitting low, which is
+// what centering inside a closed shape does to the eye. The hour numbers get no
+// such lift, having no shape around them to be judged against.
 #define MIN_OPTICAL_LIFT 1
 
 static GBitmap *s_digit_bmp[10];
 static GBitmap *s_min_bmp[11];
 
-// One cut, gathered: the six metric tables above plus the two horizontal lines
-// that go with them. The drawing code takes a Cut and never learns which one it
-// has, so the hours and the minute share every routine below and a new size is
-// a row in a table rather than a branch to remember.
+// One cut gathered into a single value. The drawing routines take a Cut and
+// never learn which one it is, so the hours and the minute share the same code
+// and a further size is one more row in a table.
 typedef struct {
   const uint8_t *adv, *top, *w, *h;
   const int8_t *lsb, *rsb;
@@ -367,16 +343,14 @@ typedef struct {
   uint8_t mid;  // top line down to the middle of that band
 } Cut;
 
-// Indexed by HourSize — the enum is numbered to match, so the setting is the
-// index and there is nothing to keep in step.
+// Indexed by HourSize, which is numbered to match.
 static const Cut s_hour_cuts[4] = {
   {s_b_adv34, s_b_top34, s_b_w34, s_b_h34, s_b_lsb34, s_b_rsb34, BMP_CAP_34, BMP_MID_34},
   {s_b_adv48, s_b_top48, s_b_w48, s_b_h48, s_b_lsb48, s_b_rsb48, BMP_CAP_48, BMP_MID_48},
   {s_b_adv60, s_b_top60, s_b_w60, s_b_h60, s_b_lsb60, s_b_rsb60, BMP_CAP_60, BMP_MID_60},
   {s_b_adv80, s_b_top80, s_b_w80, s_b_h80, s_b_lsb80, s_b_rsb80, BMP_CAP_80, BMP_MID_80},
 };
-// With the colon first, without it second — the order the colon setting picks
-// them in.
+// Index 0 is the cut with the colon, index 1 the one without.
 static const Cut s_min_cuts[2] = {
   {s_m_adv25, s_m_top25, s_m_w25, s_m_h25, s_m_lsb25, s_m_rsb25, BMP_CAP_25, BMP_MID_25},
   {s_m_adv30, s_m_top30, s_m_w30, s_m_h30, s_m_lsb30, s_m_rsb30, BMP_CAP_30, BMP_MID_30},
@@ -385,8 +359,8 @@ static const Cut s_min_cuts[2] = {
 static const Cut *s_hcut = &s_hour_cuts[0];
 static const Cut *s_mcut = &s_min_cuts[0];
 
-// The forty digit images, by cut and then by digit: resource ids are macros,
-// so they have to be spelled out.
+// Digit images by cut and then by digit. Resource ids are macros, so they have
+// to be spelled out.
 static const uint32_t s_digit_res[4][10] = {
   {RESOURCE_ID_IMAGE_DIGIT_34_0, RESOURCE_ID_IMAGE_DIGIT_34_1,
    RESOURCE_ID_IMAGE_DIGIT_34_2, RESOURCE_ID_IMAGE_DIGIT_34_3,
@@ -411,38 +385,24 @@ static const uint32_t s_digit_res[4][10] = {
 };
 
 /**
- * Puts the chosen hour cut in place: its ten images and the ink metrics that
- * go with them. Called at startup and whenever something that governs the size
- * changes, so only one cut is ever resident — the largest costs about 6 KB of
- * heap and there is no reason to hold three of them.
+ * Puts the chosen hour cut in place: its ten images and their metrics. Only one
+ * cut is ever resident, the largest costing about 6 KB of heap.
  *
- * One setting, one cut, no branch on the clock style — which is what letting
- * the circle go buys. An hour number grows sideways as well as inwards, and
- * near the top of the hour it shares its angle with the minute circle, so a
- * cut that keeps the circle is capped by it. Simulated over every hour and
- * every minute, 48 clears the circle on both clock styles but 60 does not: it
- * passes on a 12-hour dial and fails on a 24-hour one, where the widest hour
- * reads "20" rather than "10". Rather than have one setting mean two sizes
- * depending on a system preference, HOUR_LARGE stops at 48 and everything
- * above it drops the circle. Past that the limit is the neighbouring hour,
- * which both remaining cuts clear on either dial.
- *
- * The simulation runs in screen coordinates, and that part matters: the ink
- * boxes are axis-aligned on the display, so the gap between two of them is not
- * invariant under rotation — measuring it in scale-relative coordinates is the
- * same as assuming the hand points at twelve, and gets the answer wrong in
- * both directions. Tightest passes: HOUR_LARGE, 14.2 px from the circle on a
- * 24-hour dial; HOUR_HUGE, 7.5 px from its neighbour, "22" beside "23". Both
- * are floors — the model gives the number a solid box, and a digit does not
- * fill its corners, so the rendered gap runs about a pixel wider.
+ * The sizes stop where they do because an hour number grows sideways as well as
+ * inwards and shares its angle with the minute circle near the top of the hour.
+ * HOUR_LARGE is the largest that clears the circle on both 12- and 24-hour
+ * dials; the sizes above it drop the circle and are limited by the neighbouring
+ * hour instead. Changing a cut size means re-checking both clearances over
+ * every hour and minute, in screen coordinates — ink boxes are axis-aligned, so
+ * the gap between two of them changes as the scale rotates.
  */
 static void prv_apply_hour_cut(void) {
-  // A stored setting from a future version, or a corrupt one, falls back to the
-  // smallest rather than indexing past the table.
+  // Out-of-range settings fall back to the smallest cut rather than indexing
+  // past the table.
   unsigned cut = s_hour_size <= HOUR_HUGE ? s_hour_size : HOUR_STD;
   s_hcut = &s_hour_cuts[cut];
   for (unsigned d = 0; d < 10; d++) {
-    gbitmap_destroy(s_digit_bmp[d]);  // null on the first call, which is fine
+    gbitmap_destroy(s_digit_bmp[d]);  // NULL on the first call, which is allowed
     s_digit_bmp[d] = gbitmap_create_with_resource(s_digit_res[cut][d]);
   }
 }
@@ -461,8 +421,8 @@ static const uint32_t s_min_res[2][11] = {
    RESOURCE_ID_IMAGE_DIGIT_30_8, RESOURCE_ID_IMAGE_DIGIT_30_9, 0},
 };
 
-// The colon setting picks the cut, so it also picks which images are resident:
-// eleven with the colon, ten without.
+// The colon setting picks the cut and with it the number of resident images:
+// eleven with the colon, ten without. The unused slot stays NULL.
 static void prv_apply_minute_cut(void) {
   unsigned cut = s_minute_colon ? 0 : 1;
   unsigned n = s_minute_colon ? 11 : 10;
@@ -473,74 +433,7 @@ static void prv_apply_minute_cut(void) {
   }
 }
 
-// The two upper hour sizes stand where the circle would be, so the setting
-// yields to them instead of the two overlapping. It is left alone by this and
-// takes effect again as soon as the hours come back down.
-static bool prv_minute_visible(void) {
-  return s_show_minute && s_hour_size < HOUR_LARGER;
-}
-
-// Square root by Newton iteration, seeded by halving the exponent in place.
-// The toolchain's sqrtf() cannot be used: it reaches for an FPU that watch
-// apps do not get, so it runs in the emulator but faults on the watch. Four
-// iterations from that seed land within float precision (verified against
-// libm over the range the dial feeds it).
-static float prv_sqrt(float v) {
-  if (v <= 0.0f) {
-    return 0.0f;
-  }
-  union { float f; uint32_t i; } u = { .f = v };
-  u.i = (u.i >> 1) + (127u << 22);
-  float x = u.f;
-  for (int i = 0; i < 4; i++) {
-    x = 0.5f * (x + v / x);
-  }
-  return x;
-}
-
-static float prv_abs(float v) {
-  return v < 0.0f ? -v : v;
-}
-
-// Where the needle ends: just short of the scale circle, or clear of the
-// marks. The short tip stops C_HAND_TIP_BACK inside the circle rather than on
-// it, so the outer end of the mark it stands on stays visible and the hand
-// points at that mark instead of swallowing it.
-static float prv_hand_tip(void) {
-  return s_hand_mode == HAND_SCALE
-      ? C_MARK_MID - C_HAND_TIP_BACK
-      : C_MARK_MID + C_HAND_CLEAR;
-}
-
-/**
- * Radius that leaves a constant radial gap C_NUM_GAP between the ink of an
- * hour number and the inner end of its tick.
- *
- * Putting the glyph center on a fixed radius instead makes the gap depend on
- * the digits and on the angle: a lone "9" ends up further from its tick than a
- * "10", and off the vertical the number pulls away again as the tick reaches
- * for a narrower part of the glyph run. So the distance is measured from the
- * outline instead of the center: `half_w_px` and half the cut's cap height span
- * the ink box, and `r` is its extent along the tick direction. The box counts as a
- * superellipse (n = 4) rather than a rectangle — a rectangle would hand the
- * diagonal positions the distance to an empty box corner and push them in.
- */
-static float prv_num_radius(float deg, float half_w_px) {
-  int32_t ta = DEG_TO_TRIGANGLE(deg);
-  float tx = prv_abs((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
-  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / (s_hcut->cap / 2.0f);
-  float tx2 = tx * tx, ty2 = ty * ty;
-  float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
-  return R_TICK_INNER - C_NUM_GAP - r / s_scale;
-}
-
-/**
- * Ink edges of a run of glyphs, measured from the pen: where the first glyph's
- * outline starts and where the last one's ends. The cuts have no kerning, so
- * this is the advances summed and the outer two bearings taken off. The
- * bearings are signed — a "7" at the larger cuts hangs its flag past the
- * advance width.
- */
+// Ink edges of a run of glyphs, measured from the pen position.
 static void prv_run_ink(const Cut *cut, const uint8_t *ix, unsigned n,
                         int16_t *ink_l, int16_t *ink_r) {
   int16_t adv = 0;
@@ -552,17 +445,11 @@ static void prv_run_ink(const Cut *cut, const uint8_t *ix, unsigned n,
 }
 
 /**
- * Blits a run of glyphs with its ink box centered on `center`, `lift` pixels
- * above it. The glyphs go down from a pen rather than through the layout
- * engine: what has to sit on the anchor is the ink, and centering the advance
- * width instead would put a lopsided digit like "5" (2 px of bearing on the
- * left, 1 on the right) a pixel and a half off.
- *
- * The cap line goes `cut->mid` above the anchor and every glyph hangs from it
- * by its own offset, so the round digits keep the overshoot the flat ones do
- * not have. Compositing is GCompOpSet: the glyphs are white with an alpha ramp
- * rather than white pre-mixed against black, so nothing boxes them in where
- * they meet more than the background.
+ * Blits a run of glyphs with its ink box centered on `center`, raised by `lift`
+ * pixels. What sits on the anchor is the ink, not the advance width: centering
+ * the latter would put an asymmetric digit a pixel and a half off. The cap line
+ * sits cut->mid above the anchor and each glyph hangs from it by its own
+ * offset, so the round digits keep their overshoot.
  */
 static void prv_blit_run(GContext *ctx, const Cut *cut, GBitmap *const *bmp,
                          const uint8_t *ix, unsigned n, GPoint center,
@@ -581,11 +468,46 @@ static void prv_blit_run(GContext *ctx, const Cut *cut, GBitmap *const *bmp,
   }
 }
 
-// One mark of the scale: a stroke of `len` centered on C_MARK_MID at `deg`.
-// The endpoints are inset by the cap radius, so the visual length of the
-// round-capped stroke comes out as `len` whatever the width. Marks off the
-// display are dropped here — the drawn hour neighborhood spans 120 degrees of
-// scale and the display shows less than half of it.
+// ==========================================================================
+// Dial
+// ==========================================================================
+
+// The two upper hour sizes occupy the space the circle needs, so they suppress
+// it. s_show_minute is left alone, so the circle returns with a smaller size.
+static bool prv_minute_visible(void) {
+  return s_show_minute && s_hour_size < HOUR_LARGER;
+}
+
+// Where the needle ends. The short tip stops C_HAND_TIP_BACK inside the scale
+// circle rather than on it, so the outer end of the mark it stands on stays
+// visible and the hand indicates that mark instead of covering it.
+static float prv_hand_tip(void) {
+  return s_hand_mode == HAND_SCALE
+      ? C_MARK_MID - C_HAND_TIP_BACK
+      : C_MARK_MID + C_HAND_CLEAR;
+}
+
+/**
+ * Radius that leaves a constant gap C_NUM_GAP between the ink of an hour number
+ * and the inner end of its mark. A fixed radius would make the gap depend on
+ * the digits and the angle, so the distance is measured from the outline
+ * instead: half_w_px and half the cap height are the half-axes of the ink box,
+ * r its extent along the mark direction. The box counts as a superellipse
+ * (n = 4); a rectangle would give diagonal positions the distance to an empty
+ * corner and push those numbers too far in.
+ */
+static float prv_num_radius(float deg, float half_w_px) {
+  int32_t ta = DEG_TO_TRIGANGLE(deg);
+  float tx = prv_abs((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
+  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / (s_hcut->cap / 2.0f);
+  float tx2 = tx * tx, ty2 = ty * ty;
+  float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
+  return R_TICK_INNER - C_NUM_GAP - r / s_scale;
+}
+
+// One mark of the scale: a round-capped stroke hanging inside C_MARK_MID. The
+// endpoints are inset by the cap radius so the visible length comes out as
+// `len` whatever the width. Off-screen marks are discarded here.
 static void prv_draw_mark(GContext *ctx, float deg, float len, float width) {
   GPoint a = prv_rot(0, -(C_MARK_MID - len + width / 2), deg);
   GPoint b = prv_rot(0, -(C_MARK_MID - width / 2), deg);
@@ -598,12 +520,11 @@ static void prv_draw_mark(GContext *ctx, float deg, float len, float width) {
   graphics_draw_line(ctx, a, b);
 }
 
-// A mark with square ends, for the hour and the half hour of the fine scale.
-// graphics_draw_line finishes a wide stroke with a semicircular cap, which at
-// that weight turns the bar into a pill; a ruled scale wants the flat end. So
-// the bar goes down as a filled quad instead, its corners rotated in scale
-// space exactly like the stroke endpoints would be. The path is filled, not
-// stroked, so it is drawn without antialiasing — which is the point here.
+// A mark with square ends, for the hour and half hour of the ruled scales.
+// graphics_draw_line() caps a wide stroke with a semicircle, which at this
+// weight turns the bar into a pill, so it is drawn as a filled quad instead.
+// s_bar_path is reused for every mark: the points are rewritten in place and
+// the path itself is never rotated or moved.
 static void prv_draw_bar(GContext *ctx, float deg, float len, float width) {
   float hw = width / 2;
   s_bar_points[0] = prv_rot(-hw, -(C_MARK_MID - len), deg);
@@ -624,13 +545,10 @@ static void prv_draw_bar(GContext *ctx, float deg, float len, float width) {
   gpath_draw_filled(ctx, s_bar_path);
 }
 
-// One dot of the scale, hung from C_MARK_MID like the marks: its outer edge
-// sits on that line, so dots and bars share the rim. A filled circle spans
-// 2r+1 px, so the radius is derived from the width the dot stands in for
-// rather than carried as a second constant — an independently rounded one left
-// the dots two pixels fatter than the pills. Off-screen dots are dropped for
-// the same reason the marks are: the drawn hour neighborhood is far wider than
-// the display.
+// One dot of the scale, hung inside C_MARK_MID so dots and marks share an outer
+// edge. A filled circle spans 2r+1 px, so the radius is derived from the stroke
+// width the dot stands in for: rounding the two independently would make the
+// dots visibly fatter than the marks.
 static void prv_draw_dot(GContext *ctx, float deg, float width) {
   GPoint p = prv_rot(0, -(C_MARK_MID - width / 2), deg);
   int16_t m = (int16_t)(width * s_scale) + 1;
@@ -640,10 +558,9 @@ static void prv_draw_dot(GContext *ctx, float deg, float width) {
   graphics_fill_circle(ctx, p, (uint16_t)((width * s_scale - 1.0f) / 2.0f + 0.5f));
 }
 
-/**
- * Draws one hour: long tick, its number, the half-hour tick and the
- * 10-minute marks — the port of drawHour()/hourDot()/hourNumber().
- */
+// Draws one hour of the scale with its subdivisions and number. `raw` is an
+// unbounded hour index, so the caller can ask for hours either side of the
+// current one without wrapping them itself.
 static void prv_draw_hour(GContext *ctx, int raw) {
   bool h24 = clock_is_24h_style();
   int disp = h24 ? ((raw % 24) + 24) % 24 : ((raw - 1) % 12 + 12) % 12 + 1;
@@ -657,18 +574,12 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_fill_color(ctx, GColorWhite);
   if (s_scale_style != SCALE_CLASSIC) {
-    // The hour and the half hour lead both ruled scales, and they lead by
-    // weight as well as length: at the needle's width, with square ends, which
-    // takes filling a quad — a wide stroke gets a semicircular cap and rounds
-    // into a pill, and a ruled scale wants the flat end.
+    // On the ruled scales the hour and half hour lead by weight as well as
+    // length: needle width, square ends.
     prv_draw_bar(ctx, a, C_HOUR_LEN, C_FINE_HOUR_W);
     prv_draw_bar(ctx, a + 15, C_HOUR_SLEN, C_FINE_HOUR_W);
     if (s_scale_style == SCALE_QUARTERS) {
-      // 60 / 30 / 15 / 5, shorter with every subdivision and all of it
-      // strokes: a quarter contains exactly three five-minute marks, so the
-      // hierarchy never has to interleave two counting systems. Reading past
-      // the quarter is what a scale of this kind is for — the marks are a
-      // ruler, not a decoration.
+      // 60 / 30 / 15 / 5, every step a stroke and shorter than the one above.
       for (unsigned i = 0; i < 2; i++) {
         prv_draw_mark(ctx, a + quarter_offsets[i], C_QUARTER_LEN, C_FINE_W);
       }
@@ -676,9 +587,8 @@ static void prv_draw_hour(GContext *ctx, int raw) {
         prv_draw_mark(ctx, a + five_offsets[i], C_FIVE_LEN, C_FINE_W);
       }
     } else {
-      // 60 / 30 / 10 with a dot at five. The tenths divide the hour the way a
-      // clock face does, and the dot keeps the finest step from competing with
-      // the bar above it.
+      // 60 / 30 / 10 with a dot at five: ten does not divide fifteen, so the
+      // finest step here has to change shape rather than only length.
       for (unsigned i = 0; i < 4; i++) {
         prv_draw_mark(ctx, a + ten_offsets[i], C_FINE_TEN_LEN, C_FINE_W);
       }
@@ -687,7 +597,7 @@ static void prv_draw_hour(GContext *ctx, int raw) {
       }
     }
   } else {
-    // Long pill at the full hour, short one at the half hour, dots between
+    // Classic: round-capped marks, dots at ten minutes, nothing finer.
     prv_draw_mark(ctx, a, C_HOUR_LEN, C_HOUR_W);
     prv_draw_mark(ctx, a + 15, C_HOUR_SLEN, C_HOUR_W);
     for (unsigned i = 0; i < 4; i++) {
@@ -695,8 +605,7 @@ static void prv_draw_hour(GContext *ctx, int raw) {
     }
   }
 
-  // Hour number inside the ticks, its ink a fixed gap away from the tick. The
-  // radius needs the ink width, so the run is measured before it is placed.
+  // The radius depends on the width of the ink, so the run is measured first.
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", disp);
   uint8_t ix[3];
@@ -707,15 +616,12 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   int16_t ink_l, ink_r;
   prv_run_ink(s_hcut, ix, n, &ink_l, &ink_r);
   GPoint np = prv_rot(0, -prv_num_radius(a, (ink_r - ink_l) / 2.0f), a);
-  // No optical lift here: the numbers hang free from the scale line with no
-  // shape around them for the eye to judge against.
+  // Lift 0: see MIN_OPTICAL_LIFT, which applies to the minute only.
   prv_blit_run(ctx, s_hcut, s_digit_bmp, ix, n, np, 0);
 }
 
-/**
- * Draws the digital minute in the hollow red circle riding on the hand —
- * the port of drawNumber(). Reusable for the gauge center values later.
- */
+// Draws the minute inside the ring riding on the hand. The ring is two filled
+// circles, the inner one in the background color.
 static void prv_draw_minute_circle(GContext *ctx) {
   GPoint mc = prv_rot(0, -R_MINC, s_angle);
   // Ring thickness stays at the needle weight regardless of hand style
@@ -728,8 +634,7 @@ static void prv_draw_minute_circle(GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_circle(ctx, mc, r_in);
 
-  // The colon is index 10 of its cut, so the run carries glyph indices rather
-  // than characters and goes down through the same routine as the hour's.
+  // The colon is index 10 of its cut, so the run is built from glyph indices.
   uint8_t ix[3];
   unsigned n = 0;
   if (s_minute_colon) {
@@ -740,8 +645,41 @@ static void prv_draw_minute_circle(GContext *ctx) {
   prv_blit_run(ctx, s_mcut, s_min_bmp, ix, n, mc, MIN_OPTICAL_LIFT);
 }
 
-// Uppercases in place, including UTF-8 Latin-1-supplement letters (ä→Ä …),
-// which localized strftime output contains and ASCII toupper() misses.
+static void prv_dial_draw(Layer *layer, GContext *ctx) {
+  graphics_context_set_antialiased(ctx, true);
+
+  for (int i = -2; i <= 2; i++) {
+    prv_draw_hour(ctx, s_now.tm_hour + i);
+  }
+
+  // Hand on top of the scale
+  if (s_hand_mode == HAND_FULL) {
+    graphics_context_set_fill_color(ctx, s_accent);
+    gpath_rotate_to(s_hand_path, DEG_TO_TRIGANGLE(s_angle));
+    gpath_move_to(s_hand_path, GPoint(s_w / 2, s_h / 2));
+    gpath_draw_filled(ctx, s_hand_path);
+  } else {
+    // Endpoint inset by the cap radius so the visible tip lands on the radius
+    // prv_hand_tip() returns. The width is truncated rather than rounded: a
+    // round cap already reads heavier than a polygon of the same width.
+    graphics_context_set_stroke_color(ctx, s_accent);
+    graphics_context_set_stroke_width(ctx, (uint8_t)(C_HAND_W * s_scale));
+    graphics_draw_line(ctx, s_rotc,
+                       prv_rot(0, -(prv_hand_tip() - C_HAND_W / 2), s_angle));
+  }
+
+  // Suppressed while the pill is up, so no half-covered ring shows behind it.
+  if (prv_minute_visible() && s_pill_state == PILL_HIDDEN) {
+    prv_draw_minute_circle(ctx);
+  }
+}
+
+// ==========================================================================
+// Date pill
+// ==========================================================================
+
+// Uppercases in place, including the UTF-8 Latin-1 supplement (ä→Ä), which
+// localized strftime output contains and toupper() alone would leave.
 static void prv_upcase(char *s) {
   for (unsigned char *c = (unsigned char *)s; *c; c++) {
     if (*c == 0xC3 && c[1] >= 0xA0 && c[1] <= 0xBE && c[1] != 0xB7) {
@@ -753,14 +691,12 @@ static void prv_upcase(char *s) {
   }
 }
 
-// is_charging drops to false once a plugged-in watch is full, so both flags
-// together are what "on the charger" means.
+// Both flags are needed: is_charging drops to false once the watch is full.
 static bool prv_is_plugged(BatteryChargeState c) {
   return c.is_charging || c.is_plugged;
 }
 
-// Traffic-light coding for the battery level. The darker green and red keep
-// the white percentage readable on top of the fill.
+// Traffic-light coding. The darker shades keep the white percentage readable.
 static GColor prv_batt_color(int pct) {
   if (pct <= 20) {
     return GColorDarkCandyAppleRed;
@@ -772,13 +708,10 @@ static GColor prv_batt_color(int pct) {
 }
 
 /**
- * Draws the temporary date overlay: a centered pill with an accent border,
- * the full weekday on top and day + month below, following the watch
- * language. Lives on its own layer so it can slide in and out.
- *
- * On the battery page the same shell is reused — width included, so it stays
- * put across the flip — and the inside becomes a gauge: the level fills from
- * the left, the percentage sits centered on top of it.
+ * Draws the overlay pill on its own layer, which is what lets it slide in and
+ * out. On the date page the weekday sits above, day and month below, both in
+ * the watch's language. On the battery page the shell keeps its size, width
+ * included so it does not jump between pages, and the inside becomes a gauge.
  */
 static void prv_pill_draw(Layer *layer, GContext *ctx) {
   graphics_context_set_antialiased(ctx, true);
@@ -813,9 +746,8 @@ static void prv_pill_draw(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, inner, inner_r, GCornersAll);
 
-  // Battery level, swept in from the left. It sits inside a dark gap so a low
-  // level never merges with the border. Drawn whenever the morph has any
-  // progress, so it also runs under the date on the way back out.
+  // Battery level, filling from the left inside a dark gap so that a low level
+  // never merges into the border. Also drawn while animating back out.
   BatteryChargeState batt = battery_state_service_peek();
   if (s_fill > 0.0f) {
     int16_t gap = (int16_t)(C_PILL_GAP * s_scale + 0.5f);
@@ -838,8 +770,7 @@ static void prv_pill_draw(Layer *layer, GContext *ctx) {
   if (s_pill_page_batt) {
     char pct[8];
     snprintf(pct, sizeof(pct), "%d%%", batt.charge_percent);
-    // While charging the bolt and the value are centered as one group, so
-    // they never collide however wide the number gets.
+    // Bolt and percentage are centered as one group, so they cannot collide.
     int16_t shift = 0, bolt_x = 0;
     bool charging = prv_is_plugged(batt);
     if (charging) {
@@ -866,36 +797,9 @@ static void prv_pill_draw(Layer *layer, GContext *ctx) {
   }
 }
 
-static void prv_dial_draw(Layer *layer, GContext *ctx) {
-  graphics_context_set_antialiased(ctx, true);
-
-  for (int i = -2; i <= 2; i++) {
-    prv_draw_hour(ctx, s_now.tm_hour + i);
-  }
-
-  // Hand on top of the scale
-  if (s_hand_mode == HAND_FULL) {
-    graphics_context_set_fill_color(ctx, s_accent);
-    gpath_rotate_to(s_hand_path, DEG_TO_TRIGANGLE(s_angle));
-    gpath_move_to(s_hand_path, GPoint(s_w / 2, s_h / 2));
-    gpath_draw_filled(ctx, s_hand_path);
-  } else {
-    // Round-capped needle from the (offscreen) scale center to just beyond
-    // the ticks; endpoint inset by the cap radius so the visual tip lands on
-    // the tip radius. No rounding up on the width: the round cap already makes
-    // the stroke look heavier than the sharp polygon of the same width.
-    graphics_context_set_stroke_color(ctx, s_accent);
-    graphics_context_set_stroke_width(ctx, (uint8_t)(C_HAND_W * s_scale));
-    graphics_draw_line(ctx, s_rotc,
-                       prv_rot(0, -(prv_hand_tip() - C_HAND_W / 2), s_angle));
-  }
-
-  // The minute circle pauses while the pill is up — a half-covered ring
-  // peeking out behind the pill looks accidental
-  if (prv_minute_visible() && s_pill_state == PILL_HIDDEN) {
-    prv_draw_minute_circle(ctx);
-  }
-}
+// ==========================================================================
+// Pill animation and state
+// ==========================================================================
 
 static void prv_pill_anim_stopped(Animation *anim, bool finished, void *context) {
   if (!finished) {
@@ -916,8 +820,7 @@ static GRect prv_pill_off_frame(void) {
   return GRect(0, -(s_h / 2 + clear), s_w, s_h);
 }
 
-// Slides the pill layer from its current position to on-screen (in) or to
-// just above the top edge (out), notification style.
+// Slides the pill on-screen or back above the top edge.
 static void prv_pill_slide(bool in) {
   GRect on = GRect(0, 0, s_w, s_h);
   GRect off = prv_pill_off_frame();
@@ -943,8 +846,8 @@ static void prv_fill_stopped(Animation *anim, bool finished, void *context) {
   s_fill_anim = NULL;  // Pebble auto-destroys the animation here
 }
 
-// Flips the pill between the date and the battery gauge. The level animates
-// from wherever it currently stands, so a quick double shake doesn't jump.
+// Switches between the date and the battery page. The level animates from
+// wherever it stands, so repeated shakes do not make it jump.
 static void prv_pill_flip(void) {
   if (s_fill_anim) {
     animation_unschedule(s_fill_anim);
@@ -963,15 +866,14 @@ static void prv_pill_flip(void) {
     .stopped = prv_fill_stopped,
   }, NULL);
   animation_schedule(s_fill_anim);
-  layer_mark_dirty(s_pill_layer);  // the text swaps right away
+  layer_mark_dirty(s_pill_layer);  // the text changes at once, not with the fill
 }
 
 static bool prv_charging(void) {
   return prv_is_plugged(battery_state_service_peek());
 }
 
-// True while the gauge is the resting state, i.e. on the charger and not
-// shaken away for this session.
+// True while the gauge rests: on the charger, enabled, not dismissed.
 static bool prv_gauge_resting(void) {
   return s_pill_battery && !s_charge_dismissed && prv_charging();
 }
@@ -993,8 +895,8 @@ static void prv_pill_close(void) {
 
 static void prv_pill_timeout(void *data) {
   s_pill_timer = NULL;
-  // While the gauge rests the pill stays up: a shake that flipped to the date
-  // falls back to the gauge instead of sliding out.
+  // A resting gauge stays up: the timeout returns it to the battery page rather
+  // than closing the pill.
   if (prv_gauge_resting() && (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN)) {
     if (!s_pill_page_batt) {
       prv_pill_flip();
@@ -1004,19 +906,20 @@ static void prv_pill_timeout(void *data) {
   prv_pill_close();
 }
 
-// Slides the pill in on the date page. No-op if it is already up.
+// Slides the pill in on the date page. Returns false if it is already up, which
+// is what lets the caller tell an opening shake from a second one.
 static bool prv_pill_open(void) {
   if (s_pill_state != PILL_HIDDEN && s_pill_state != PILL_OUT) {
     return false;
   }
   animation_unschedule_all();
   if (s_pill_state == PILL_HIDDEN) {
-    // Park the layer above the screen so the slide starts off-screen
+    // Park the layer above the screen so that the slide starts off-screen
     layer_set_frame(s_pill_layer, prv_pill_off_frame());
     layer_set_hidden(s_pill_layer, false);
-    layer_mark_dirty(s_dial_layer);  // pause the minute circle right away
+    layer_mark_dirty(s_dial_layer);  // drop the minute circle at once
   }
-  s_pill_page_batt = false;  // a fresh pill always opens on the date
+  s_pill_page_batt = false;  // the pill always opens on the date page
   s_fill = 0.0f;             // s_fill_anim was cleared by the unschedule above
   s_pill_state = PILL_IN;
   prv_pill_slide(true);
@@ -1031,15 +934,16 @@ static void prv_pill_arm_timer(void) {
   }
 }
 
+// ==========================================================================
+// Services: shake, battery, tick
+// ==========================================================================
+
 static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
   if (!s_shake_pill) {
     return;
   }
-  // Sustained motion (cycling, running) rather than a glance at the wrist:
-  // drop the pill and keep it down until the wrist truly settles. Every tap
-  // pushes that calm out, so the mute holds for as long as the ride does. The
-  // resting gauge on the charger is left alone — nothing is shaking there, and
-  // it is meant to stay up.
+  // Tell sustained motion from a glance: on motion the pill goes down and
+  // stays down until the wrist settles. A resting gauge is exempt.
   time_t now = time(NULL);
   time_t gap = now - s_last_tap;
   s_last_tap = now;
@@ -1062,9 +966,9 @@ static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
     prv_pill_arm_timer();
     return;
   }
-  // Pill is already up. Watchfaces get no button events, so the shake also
-  // has to serve as the back button: on the charger it walks gauge -> date ->
-  // dial, and the dial then stays free until the cable is touched again.
+  // The pill is already up. Watchfaces receive no button events, so the shake
+  // is also the back button: with the gauge resting it walks gauge -> date ->
+  // dial, and the dial stays clear until the cable changes.
   if (prv_gauge_resting() && !s_pill_page_batt) {
     s_charge_dismissed = true;
     prv_pill_close();
@@ -1076,9 +980,8 @@ static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
   prv_pill_arm_timer();
 }
 
-// Brings the gauge up on the battery page. While plugged in it stays up with
-// no timer, so the level is on screen for as long as the watch is charging;
-// unplugged it is a normal timed peek at the level just reached.
+// Brings the pill up on the battery page. With `keep` it stays up without a
+// timer, for as long as the watch is charging.
 static void prv_pill_show_battery(bool keep) {
   prv_pill_open();
   if (!s_pill_page_batt) {
@@ -1089,24 +992,22 @@ static void prv_pill_show_battery(bool keep) {
   } else {
     prv_pill_arm_timer();
   }
-  layer_mark_dirty(s_pill_layer);  // bolt appears / disappears with the cable
+  layer_mark_dirty(s_pill_layer);  // the bolt appears or goes with the cable
 }
 
-// Plugging in or unplugging the charger shows the gauge by itself — the one
-// moment the level matters without being asked for. The service also fires on
-// every level change, so only the plug state is acted on.
+// The service fires on every level change too, so only a change of plug state
+// brings the gauge up.
 static void prv_battery_handler(BatteryChargeState charge) {
   bool plugged = prv_is_plugged(charge);
   if (plugged == s_was_plugged) {
-    // Level-only update: keep a resting gauge current instead of letting it
-    // show the value it happened to come up with.
+    // Level-only update: redraw a visible gauge so it tracks the level.
     if (s_pill_page_batt && s_pill_state != PILL_HIDDEN) {
       layer_mark_dirty(s_pill_layer);
     }
     return;
   }
   s_was_plugged = plugged;
-  s_charge_dismissed = false;  // a cable change starts a fresh session
+  s_charge_dismissed = false;  // a change of cable starts a new session
   if (s_pill_battery) {
     prv_pill_show_battery(plugged);
   }
@@ -1118,8 +1019,13 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   layer_mark_dirty(s_dial_layer);
 }
 
+// ==========================================================================
+// Setup: paths, settings messages, lifecycle
+// ==========================================================================
+
 static void prv_build_hand_path(void) {
-  // Full-height bar through the screen center
+  // Bar through the screen center, long enough to cross the display at any
+  // angle, rotated and moved as a whole by GPath.
   float hhw = C_HAND_FULL_W / 2 * s_scale;
   float hl = REF_H * s_scale;
   s_hand_points[0] = GPoint((int16_t)-hhw, (int16_t)-hl);
@@ -1131,9 +1037,8 @@ static void prv_build_hand_path(void) {
   hand_info.points = s_hand_points;
   s_hand_path = gpath_create(&hand_info);
 
-  // The scale bar carries no points of its own: prv_draw_bar() writes screen
-  // coordinates straight into s_bar_points before each fill, so the path stays
-  // unrotated and unmoved and one allocation serves every mark.
+  // Built empty: prv_draw_bar() writes screen coordinates into s_bar_points
+  // before each fill, so this one allocation serves every mark.
   static GPathInfo bar_info = {4, NULL};
   bar_info.points = s_bar_points;
   s_bar_path = gpath_create(&bar_info);
@@ -1154,11 +1059,11 @@ static void prv_build_bolt_path(void) {
   s_bolt_path = gpath_create(&bolt_info);
 }
 
-// A tuple carries however many bytes the sender packed into it, so read it by
-// its length; value->int32 on a narrower tuple would read past its end.
+// A tuple carries however many bytes the sender packed into it, so its length
+// decides which member to read; value->int32 on a narrower one reads past it.
 static int32_t prv_tuple_int(const Tuple *t) {
   if (t->type == TUPLE_CSTRING) {
-    return atoi(t->value->cstring);  // a select can come over as text
+    return atoi(t->value->cstring);  // select values can arrive as text
   }
   switch (t->length) {
     case 0:  return 0;
@@ -1168,6 +1073,8 @@ static int32_t prv_tuple_int(const Tuple *t) {
   }
 }
 
+// Applies settings from the configuration page. Every key is optional, so each
+// block tests for its tuple first. Values are checked against their enum here.
 static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   Tuple *t = dict_find(iter, MESSAGE_KEY_HAND_STYLE);
   if (t) {
@@ -1193,7 +1100,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     bool colon = prv_tuple_int(t) != 0;
     if (colon != s_minute_colon) {
       s_minute_colon = colon;
-      prv_apply_minute_cut();  // the setting picks the cut, so it picks the images
+      prv_apply_minute_cut();  // a different cut means different images
     }
     persist_write_bool(PERSIST_KEY_MINUTE_COLON, s_minute_colon);
   }
@@ -1260,8 +1167,8 @@ static void prv_window_load(Window *window) {
   layer_set_hidden(s_pill_layer, true);
   layer_add_child(root, s_pill_layer);
 
-  // Coming back from the firmware charging screen rebuilds the watchface, so
-  // pick the gauge back up if the cable is still in.
+  // The firmware's charging screen rebuilds the watchface on return, so the
+  // gauge is brought back if the cable is still in.
   if (s_pill_battery && prv_charging()) {
     prv_pill_show_battery(true);
   }
@@ -1284,20 +1191,20 @@ static void prv_window_unload(Window *window) {
   }
 }
 
-// Settings arriving over app message are checked against their enum before
-// they are stored; ones read back out of the persist store are not, and a
-// downgrade or a corrupt slot would otherwise select a dial nobody drew.
+// Keeps a value read from the persist store inside its enum: a slot written by
+// another version of the app would otherwise select something that does not
+// exist.
 static uint8_t prv_clamp(int32_t v, uint8_t max, uint8_t fallback) {
   return (v >= 0 && v <= max) ? (uint8_t)v : fallback;
 }
 
 static void prv_init(void) {
-  setlocale(LC_ALL, "");  // localized strftime for the date pill
+  setlocale(LC_ALL, "");  // so strftime follows the watch language
   if (persist_exists(PERSIST_KEY_HAND_MODE)) {
     s_hand_mode = prv_clamp(persist_read_int(PERSIST_KEY_HAND_MODE),
                             HAND_SCALE, HAND_NEEDLE);
   } else {
-    // Upgrade from when this was a plain "full length" toggle
+    // Migration from the "full length" boolean.
     s_hand_mode = persist_read_bool(PERSIST_KEY_HAND_FULL) ? HAND_FULL : HAND_NEEDLE;
   }
   s_show_minute = persist_exists(PERSIST_KEY_SHOW_MINUTE)
@@ -1308,10 +1215,9 @@ static void prv_init(void) {
     s_scale_style = prv_clamp(persist_read_int(PERSIST_KEY_SCALE_STYLE),
                               SCALE_QUARTERS, SCALE_QUARTERS);
   } else if (persist_exists(PERSIST_KEY_FINE_TICKS)) {
-    // Upgrade from when this was a plain "fine ticks" toggle: off was the
-    // classic dial, on was the tenths, and the enum is numbered to match. It
-    // does not land on the new default — a watch that has the toggle on chose
-    // the tenths dial, and an upgrade is no place to overrule that.
+    // Migration from the "fine ticks" boolean. The result deliberately differs
+    // from the default for a new install: a watch with the boolean set chose
+    // the tenths dial, and a migration should not overrule that.
     s_scale_style = persist_read_bool(PERSIST_KEY_FINE_TICKS)
         ? SCALE_TENTHS : SCALE_CLASSIC;
   } else {
@@ -1325,9 +1231,7 @@ static void prv_init(void) {
     s_hour_size = prv_clamp(persist_read_int(PERSIST_KEY_HOUR_SIZE_4),
                             HOUR_HUGE, HOUR_STD);
   } else if (persist_exists(PERSIST_KEY_HOUR_SIZE)) {
-    // Upgrade from the three-step scale, where 2 was the biggest cut and is
-    // now 3. Carried over rather than reset: the step below it did not exist,
-    // so there is no value the old 2 could honestly mean but the new 3.
+    // Migration from three steps, where 2 meant the largest cut, now 3.
     uint8_t old = (uint8_t)persist_read_int(PERSIST_KEY_HOUR_SIZE);
     s_hour_size = old == 2 ? HOUR_HUGE : old;
   } else {

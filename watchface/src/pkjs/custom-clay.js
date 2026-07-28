@@ -1,18 +1,15 @@
 /**
- * Runs inside the config page, not in PebbleKit JS: Clay serializes this
- * function and evaluates it in the browser. It therefore cannot require
- * anything or reach any variable defined out here — everything it needs has to
- * be written inside it.
+ * Custom behaviour for the configuration page.
  *
- * All it does is give the donate button somewhere to go. Setting
- * window.location.href hands the link to the browser, which is what a link
- * should do; an embedded donate widget would open inside the config page's web
- * view, a hundred pixels wide and with no way back.
+ * This function runs inside the config page rather than in PebbleKit JS: Clay
+ * serializes it and evaluates it in the browser. It can therefore not require
+ * anything and cannot reach any variable declared outside it — everything it
+ * needs must be written within its body.
  *
- * Ko-fi rather than GitHub Sponsors: sponsoring on GitHub takes an account
- * with a verified address and a card on file before the first cent moves,
- * while Ko-fi takes a card or PayPal from a guest. The fee is the same — both
- * keep 0 % of a donation.
+ * Its only job is to give the donate button a destination. Assigning to
+ * window.location.href hands the link to the browser; an embedded donate
+ * widget would instead open inside the config page's web view, which is barely
+ * a hundred pixels wide and offers no way back.
  */
 module.exports = function() {
   var Clay = this;
