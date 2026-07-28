@@ -55,8 +55,8 @@ module.exports = [
         "type": "toggle",
         "messageKey": "MINUTE_COLON",
         "label": "Colon before the minute",
-        "description": "Off: the circle shows the bare minute, set in larger type since it has the room to itself.",
-        "defaultValue": true
+        "description": "Off by default: the circle shows the bare minute, set in larger type since it has the room to itself. On, the colon reads the minute as the tail of a digital time.",
+        "defaultValue": false
       },
       {
         "type": "select",

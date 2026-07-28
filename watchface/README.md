@@ -157,13 +157,16 @@ Configured via [Clay](https://github.com/pebble-dev/clay) (`@rebble/clay`) from 
   holding the old three-step value has its 2 read as the new 3, the only value
   it can honestly mean.)
 - **Minute circle** — show the digital minute in the circle riding on the hand (default on).
-- **Colon before the minute** — default on. Off, the circle shows the bare
-  minute in a larger cut: 21 px tall against 18 with the colon, still under the
-  24 px of the hour numbers. The circle sets that ceiling, not the hour. Walked
-  over all sixty minutes against the outermost covered pixel, both cuts clear
-  the ring by 1.2 px with the optical lift applied — the ink box alone would put
-  the bare cut at 0.1, but a digit does not fill its corners and it is the
-  corner the box measures.
+- **Colon before the minute** — default off, which is the bare minute in a
+  larger cut: 21 px tall against 18 with the colon, still under the 24 px of the
+  hour numbers. The circle sets that ceiling, not the hour. The colon is there
+  for anyone who reads the circle as the tail of a digital time, but it costs
+  the minute three pixels of height and hangs its own weight below the digits'
+  middle, and the circle is the one place on the dial with room for neither.
+  Walked over all sixty minutes against the outermost covered pixel, both cuts
+  clear the ring by 1.2 px with the optical lift applied — the ink box alone
+  would put the bare cut at 0.1, but a digit does not fill its corners and it is
+  the corner the box measures.
 - **Hand** — how far it reaches: a fine needle tip past the hour marks
   (default), the same needle stopping just short of the scale, or a bar across
   the whole dial. The short needle ends 4.5 units (5 px) inside the scale

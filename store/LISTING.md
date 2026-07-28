@@ -49,7 +49,7 @@ heading.
   it climbs, with a bolt while charging
 - Cycling and running are filtered out, so the pill stays down while you move
 - Settings: three scales, hour numbers in four sizes, shake and
-  battery page on/off, minute circle with or without its colon, three hand
+  battery page on/off, a colon before the minute if you want one, three hand
   lengths, accent color
 
 Drawn natively for the Pebble Time 2 and Round 2 displays — identical stroke

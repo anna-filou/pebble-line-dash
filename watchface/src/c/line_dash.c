@@ -1312,7 +1312,7 @@ static void prv_init(void) {
   s_shake_pill = persist_exists(PERSIST_KEY_SHAKE_PILL)
       ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
   s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)
-      ? persist_read_bool(PERSIST_KEY_MINUTE_COLON) : true;
+      ? persist_read_bool(PERSIST_KEY_MINUTE_COLON) : false;
   if (persist_exists(PERSIST_KEY_HOUR_SIZE_4)) {
     s_hour_size = (uint8_t)persist_read_int(PERSIST_KEY_HOUR_SIZE_4);
   } else if (persist_exists(PERSIST_KEY_HOUR_SIZE)) {
