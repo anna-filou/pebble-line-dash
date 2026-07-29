@@ -1,7 +1,8 @@
 # Line Dash
 
-**A one-hand watchface for the Pebble Time 2 and Round 2.**
-Black, white, and one colour you choose.
+*A stylish, minimalist analog watchface for the Pebble Time 2 and Round 2.*
+
+Line Dash focuses on minimalistic, intuitive timekeeping. It is highly customizable and features a clean, beautiful analog watchface with curated typography for a functional and clutter-free time display.
 
 <table align="center"><tr>
 <td align="center" width="290">
@@ -14,30 +15,22 @@ Black, white, and one colour you choose.
 </td>
 </tr></table>
 
-## Set with care
+## Key Features
 
-- **Soft-edged numbers.** Text on Pebble is one bit per pixel — these are
-  bitmaps, so they can be antialiased
-- **Marks ranked by length and weight**, square-ended: an instrument, not a
-  drawing
-
-## Made yours
-
-- **Three scales** — quarters (60/30/15/5), tenths (60/30/10), or the quieter
-  classic marks
-- **Four sizes** for the hour numbers, from discreet to filling the dial
-- **Three hands** — past the marks, stopping short of them, or across the dial
-- Minute circle on or off, with or without its colon
-- Any accent colour
-
-## Date and battery
-
-- One shake: the **date**, in the language the watch is set to
-- Another: the **battery** — green, yellow, red
-- On the charger it comes up by itself and counts along as the level climbs
-- **Cycling and running are filtered out**, so nothing jumps into view while
-  you move
-- Watchfaces get no buttons, so the shake doubles as the way back
+* **Highly Customizable:** Fine-tune the design through the settings
+  menu: choose between 3 scale divisions (Quarters, Tenths, Classic), 3 hand styles, 4 numeral sizes, and a custom accent color.
+* **On-Demand Date & Battery Pill:**   A wrist shake slides in an overlay showing the localized date; a second shake
+  switches to an animated battery gauge.
+* **Smart Charging Gauge:** When plugged in, the animated battery pill
+  automatically slides into view. It remains on screen to track your current charge level with a color-coded bar.
+* **Smart Motion Filter:** Automatically detects sustained motion (like running or cycling) and keeps the info pill hidden to prevent unwanted pop-ups during workouts.
+* **Typographic Precision:** Numerals are built from custom-rendered,
+  antialiased bitmaps rather than standard fonts, ensuring maximum sharpness on the e-paper display.
+* **12/24-Hour Support:** The dial automatically adapts to your system
+  preferences for 12- or 24-hour time display.
+* **Highly Efficient:** To minimize battery drain, the native C engine actively culls off-screen geometry, calculating and drawing only the marks currently visible on the display.
+* **Strictly Private:** Runs entirely on-device with no network requests or
+  companion services.
 
 <table align="center"><tr>
 <td align="center" width="290">
@@ -50,33 +43,46 @@ Black, white, and one colour you choose.
 </td>
 </tr></table>
 
-## Install
+---
 
-Grab the `.pbw` from the [releases](../../releases) and open it with the Pebble
-app, or build it yourself:
+## Installation
 
-```bash
-cd watchface
-pebble build
-pebble install --emulator emery   # or: gabbro
-```
+The easiest way to install Line Dash is via the Rebble app: simply open the app
+and search for **Line Dash**.
 
-## Built with
+Alternatively, you can download the latest `.pbw` file from the
+[Releases](https://github.com/pagnotta/pebble-line-dash/releases) page and
+sideload it using your phone.
 
-- **C** on the Pebble SDK 4.17, targeting `emery` and `gabbro`
-- **Clay** for the settings page, through PebbleKit JS
-- Dial digits generated from the outlines by a FreeType script, shipped as
-  4-level bitmaps
-- No external services, no tracking, nothing phones home
+## Building from Source
 
-## More
+Line Dash is entirely open-source, targeting Emery and Gabbro. To build it
+yourself, you will need the [Pebble SDK](https://developer.rebble.io/) (4.17).
 
-- [`watchface/`](watchface/) — the source and its [technical notes](watchface/README.md)
-- [`store/`](store/) — screenshots, banner and the Rebble submission texts
-- `app/` *(planned)* — gauge dashboards for steps, timer and heart rate, as a
-  companion app: Pebble OS keeps watchfaces and watchapps apart
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/pagnotta/pebble-line-dash.git
+   ```
+2. Navigate to the watchface directory:
+   ```bash
+   cd pebble-line-dash/watchface
+   ```
+3. Build the project:
+   ```bash
+   pebble build
+   ```
+4. Install it on your watch or emulator (e.g., Emery):
+   ```bash
+   pebble install --emulator emery
+   ```
 
-**License** — [MIT](LICENSE)
+See the [technical notes](watchface/README.md) for how the dial is drawn and how
+the settings work.
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE)
+file for details.
 
 <p align="center">
   <br>
