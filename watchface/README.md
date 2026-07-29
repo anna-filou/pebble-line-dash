@@ -91,11 +91,45 @@ resulting table.
   between "22" and "23").
 * *Note:* If you modify cut sizes, you must re-verify these distances manually.
 
-### Engine Math
+### Number Placement
 
-* **No FPU:** Watch apps do not have access to an FPU. `prv_sqrt()` uses Newton
-  iteration (seeded by halving the exponent in place) because calling `sqrtf()`
-  would fail.
+Hour numbers keep a constant gap `C_NUM_GAP` to the inner end of their mark. The
+gap is measured against the **ink**, not the bounding box: a "7" fills the top
+right of its box and leaves the bottom left empty, and at five o'clock that is
+the corner facing the mark.
+
+`make_digit_bitmaps.py` therefore measures, per glyph and per hour, how far the
+ink reaches towards that hour's mark, and emits `s_b_sup<ppem>[12][10]`. A glyph
+shifted along the pen line reaches further by the shift projected onto the
+direction, so the reach of a multi-digit number is the largest of its glyphs' —
+identical to measuring the assembled number. Cost: 480 bytes of const data for
+the four cuts, and no trigonometry or square root at draw time.
+
+Estimating the reach from the box instead left the gap between 3.2 px too small
+and 1.3 px too large at the standard cut, and between 8.5 px too small and 2.3 px
+too large at the largest one.
+
+Sideways, the same distinction applies but the answer depends on what the number
+stands next to, and `prv_run_pen()` holds both rules:
+
+* **Free beside a mark** — hour numbers centre on their **ink mass**
+  (`s_b_mass<ppem>`, `s_b_cen<ppem>`). A "1" carries nearly all its ink in the
+  stem, right of the middle of its box; box centring left the stem 2.2 px beside
+  the mark. "17" and "18" stood 2.7 px apart in optical centre for the same
+  reason, which is what made the pair look crooked on a 24-hour dial.
+* **Inside a closed shape** — the minute centres on its **ink box**, and its cut
+  carries NULL for the two tables. There the eye reads the air either side of
+  the digits, not their weight: on the two worst minutes (`:48`, `:07`) mass
+  centring left the ring 3 px fuller on one side than the other, where the box
+  keeps it even to within 1 px. `MIN_OPTICAL_LIFT` exists for the same reason,
+  one axis over.
+
+Either way, a run of odd ink width cannot sit centred on the pixel grid. The
+half pixel is rounded so it falls on the same side as the thing being centred
+against: a mark or a circle is drawn from a point that names a pixel, which puts
+its own middle half a pixel right of it. Rounding the other way put the two half
+pixels on opposite sides and cost a whole pixel — the "0" at 23:30 covered
+columns 142-160 against a mark on 150-154.
 
 ---
 

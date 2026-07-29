@@ -20,6 +20,7 @@ lives there:
 It writes resources/images/digit_<ppem>_<index>.png and prints the metric
 tables to paste into line_dash.c.
 """
+import math
 import os
 import struct
 import zlib
@@ -74,6 +75,59 @@ def render(ppem, chars="0123456789"):
 def quantise(v):
     """0-255 coverage to one of the four levels the display can show."""
     return round(v * 3 / 255)
+
+
+# An hour number always faces one of twelve directions, one per hour mark, so
+# its reach towards that mark can be measured here instead of estimated on the
+# watch. Index k is the hour, the direction pointing outwards along its mark.
+HOUR_DIRS = 12
+
+
+def reach(m, cap, mid, k):
+    """How far glyph `m` reaches towards hour mark `k`, from its own anchor.
+
+    The anchor is the pen position on the middle of the optical band, which is
+    where the drawing code puts a glyph. Measured against the ink rather than
+    the bounding box: a "7" fills the top right of its box and leaves the bottom
+    left empty, so a box would hold it a good two units off its mark at five
+    o'clock. Pixels count from half coverage, where the eye reads the edge.
+
+    Whole pixels are squares, so the far corner counts, not the near one — hence
+    the two trailing terms, which cover the last half pixel in each axis.
+    """
+    a = math.radians(30.0 * k)
+    ux, uy = math.sin(a), -math.cos(a)
+    top = cap - m["top"] - mid          # first ink row, relative to the anchor
+    best = None
+    for y in range(m["h"]):
+        for x in range(m["w"]):
+            if quantise(m["cov"][y][x]) < 2:
+                continue
+            v = (m["left"] + x) * ux + (top + y) * uy
+            if best is None or v > best:
+                best = v
+    return best + max(0.0, ux) + max(0.0, uy)
+
+
+def optical_centre(m):
+    """Ink mass of glyph `m`, and where its middle sits from the pen position.
+
+    An hour number stands free beside its mark, and there the eye centres what
+    it can see: a "1" carries almost all of its ink in the stem, right of the
+    middle of its box, so centring the box leaves the stem beside the mark
+    rather than on it. The minute does not get this — inside its ring the eye
+    judges the air either side of the digits, which is a box relation, and
+    centring the mass there measurably worsens it.
+    """
+    tot = 0
+    sx = 0.0
+    for y in range(m["h"]):
+        for x in range(m["w"]):
+            a = quantise(m["cov"][y][x])
+            if a:
+                tot += a
+                sx += (m["left"] + x + 0.5) * a
+    return tot, sx / tot
 
 
 def write_png(path, w, h, rgba):
@@ -138,6 +192,23 @@ def emit(ppem, chars="0123456789", prefix="s_b"):
     print(table("uint8_t", f"{prefix}_h", lambda m: m["h"]))
     print(f"#define BMP_CAP_{ppem} {capf}  // flat cap height, the optical band")
     print(f"#define BMP_MID_{ppem} {mid}   // top line down to the middle of it")
+
+    # Only the hours are placed against a mark; the minute sits in its circle.
+    if prefix != "s_b":
+        return
+    oc = [optical_centre(g[d]) for d in range(n)]
+    print("// Ink mass of each digit, and the middle of that mass measured from"
+          " the pen\n// position in eighths of a pixel.")
+    print(f"static const uint16_t {prefix}_mass{ppem}[{n}] = {{"
+          + ", ".join(str(oc[d][0]) for d in range(n)) + "};")
+    print(f"static const int16_t {prefix}_cen{ppem}[{n}] = {{"
+          + ", ".join(str(int(round(oc[d][1] * 8))) for d in range(n)) + "};")
+    print(f"// Reach towards the mark, by hour and then by digit, in pixels.")
+    print(f"static const int8_t {prefix}_sup{ppem}[{HOUR_DIRS}][{n}] = {{")
+    for k in range(HOUR_DIRS):
+        row = [int(round(reach(g[d], cap, mid, k))) for d in range(n)]
+        print("  {" + ", ".join(f"{v:4d}" for v in row) + f"}},  // {k or 12} o'clock")
+    print("};")
 
 
 def main():

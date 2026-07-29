@@ -222,25 +222,6 @@ static void prv_set_rotc(void) {
                   s_h / 2 + (int16_t)(r * cos_lookup(ta) / TRIG_MAX_RATIO));
 }
 
-// Square root by Newton iteration, seeded by halving the exponent in place.
-// sqrtf() cannot be used: it reaches for an FPU that watch apps do not have.
-static float prv_sqrt(float v) {
-  if (v <= 0.0f) {
-    return 0.0f;
-  }
-  union { float f; uint32_t i; } u = { .f = v };
-  u.i = (u.i >> 1) + (127u << 22);
-  float x = u.f;
-  for (int i = 0; i < 4; i++) {
-    x = 0.5f * (x + v / x);
-  }
-  return x;
-}
-
-static float prv_abs(float v) {
-  return v < 0.0f ? -v : v;
-}
-
 // ==========================================================================
 // Type
 // ==========================================================================
@@ -276,6 +257,25 @@ static const uint8_t s_b_w34[10] = {19, 11, 19, 18, 21, 18, 19, 18, 17, 19};
 static const uint8_t s_b_h34[10] = {26, 25, 25, 26, 24, 25, 25, 24, 26, 25};
 #define BMP_CAP_34 24  // flat cap height, the optical band
 #define BMP_MID_34 13   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass34[10] = {656, 346, 597, 557, 531, 607, 595, 444, 668, 595};
+static const int16_t s_b_cen34[10] = {85, 74, 87, 90, 96, 89, 83, 79, 79, 83};
+// Reach towards the mark, by hour and then by digit, in pixels.
+static const int8_t s_b_sup34[12][10] = {
+  {  12,   12,   12,   12,   12,   12,   12,   12,   12,   12},  // 12 o'clock
+  {  18,   16,   18,   18,   18,   20,   18,   20,   17,   18},  // 1 o'clock
+  {  20,   16,   20,   19,   20,   22,   20,   22,   19,   20},  // 2 o'clock
+  {  20,   12,   19,   18,   20,   19,   19,   19,   18,   19},  // 3 o'clock
+  {  20,   16,   22,   20,   21,   20,   20,   13,   20,   16},  // 4 o'clock
+  {  18,   16,   20,   18,   18,   18,   18,   14,   17,   15},  // 5 o'clock
+  {  12,   12,   12,   12,   12,   12,   12,   12,   12,   12},  // 6 o'clock
+  {   7,    6,   10,    8,    6,    8,    7,    9,    8,    8},  // 7 o'clock
+  {   2,   -1,    5,    2,    3,    3,    2,    3,    2,    2},  // 8 o'clock
+  {  -1,   -3,   -1,   -2,   -1,   -2,   -2,   -1,   -2,   -2},  // 9 o'clock
+  {   2,    2,    2,    2,   -4,    1,   -2,    5,    2,    2},  // 10 o'clock
+  {   7,    8,    7,    7,    3,    7,    5,   10,    7,    7},  // 11 o'clock
+};
 // 48 ppem, digits 36 px tall
 static const uint8_t s_b_adv48[10] = {30, 23, 29, 28, 30, 29, 29, 27, 28, 29};
 static const int8_t s_b_lsb48[10] = {1, 3, 0, 2, 0, 1, 2, 1, 2, 2};
@@ -285,6 +285,25 @@ static const uint8_t s_b_w48[10] = {28, 14, 27, 24, 29, 26, 26, 26, 24, 26};
 static const uint8_t s_b_h48[10] = {36, 35, 35, 36, 34, 35, 35, 34, 36, 35};
 #define BMP_CAP_48 34  // flat cap height, the optical band
 #define BMP_MID_48 18   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass48[10] = {1314, 697, 1199, 1108, 1099, 1212, 1185, 898, 1338, 1184};
+static const int16_t s_b_cen48[10] = {120, 104, 123, 128, 137, 126, 118, 110, 111, 118};
+// Reach towards the mark, by hour and then by digit, in pixels.
+static const int8_t s_b_sup48[12][10] = {
+  {  18,   17,   18,   18,   17,   17,   17,   17,   18,   18},  // 12 o'clock
+  {  25,   23,   25,   25,   26,   28,   26,   28,   24,   25},  // 1 o'clock
+  {  28,   23,   28,   27,   28,   31,   28,   31,   27,   29},  // 2 o'clock
+  {  28,   17,   27,   26,   29,   27,   27,   26,   25,   27},  // 3 o'clock
+  {  28,   23,   32,   28,   30,   28,   29,   18,   27,   23},  // 4 o'clock
+  {  25,   23,   28,   25,   26,   25,   25,   20,   24,   22},  // 5 o'clock
+  {  18,   17,   17,   18,   17,   18,   18,   17,   18,   17},  // 6 o'clock
+  {  10,    9,   14,   10,    8,   11,   10,   12,   10,   11},  // 7 o'clock
+  {   2,   -1,    8,    3,    3,    4,    3,    4,    3,    2},  // 8 o'clock
+  {  -2,   -4,   -1,   -3,   -2,   -2,   -2,   -1,   -3,   -2},  // 9 o'clock
+  {   2,    4,    3,    2,   -6,    1,   -3,    8,    3,    3},  // 10 o'clock
+  {  10,   11,   10,   10,    5,   10,    7,   14,   10,   10},  // 11 o'clock
+};
 // 60 ppem, digits 44 px tall
 static const uint8_t s_b_adv60[10] = {38, 28, 36, 35, 38, 36, 37, 33, 35, 37};
 static const int8_t s_b_lsb60[10] = {2, 4, 1, 3, 1, 2, 3, 1, 3, 3};
@@ -294,6 +313,25 @@ static const uint8_t s_b_w60[10] = {34, 18, 33, 30, 35, 32, 31, 33, 29, 31};
 static const uint8_t s_b_h60[10] = {44, 43, 43, 44, 42, 43, 43, 42, 44, 43};
 #define BMP_CAP_60 42  // flat cap height, the optical band
 #define BMP_MID_60 22   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass60[10] = {2034, 1071, 1849, 1717, 1682, 1877, 1823, 1388, 2076, 1821};
+static const int16_t s_b_cen60[10] = {150, 130, 154, 160, 169, 158, 147, 138, 139, 147};
+// Reach towards the mark, by hour and then by digit, in pixels.
+static const int8_t s_b_sup60[12][10] = {
+  {  22,   21,   22,   22,   21,   21,   21,   21,   22,   22},  // 12 o'clock
+  {  31,   29,   31,   30,   33,   35,   32,   35,   30,   31},  // 1 o'clock
+  {  35,   29,   35,   34,   36,   39,   35,   39,   33,   35},  // 2 o'clock
+  {  35,   21,   33,   32,   36,   33,   34,   33,   31,   34},  // 3 o'clock
+  {  35,   29,   39,   35,   38,   35,   35,   22,   34,   28},  // 4 o'clock
+  {  31,   29,   35,   31,   33,   31,   31,   25,   30,   27},  // 5 o'clock
+  {  22,   21,   21,   22,   21,   22,   22,   21,   22,   21},  // 6 o'clock
+  {  12,   11,   17,   13,   11,   13,   12,   15,   13,   14},  // 7 o'clock
+  {   2,   -2,    9,    4,    6,    6,    4,    5,    4,    4},  // 8 o'clock
+  {  -2,   -4,   -2,   -3,   -1,   -2,   -3,   -2,   -3,   -3},  // 9 o'clock
+  {   2,    5,    3,    3,   -7,    1,   -3,    9,    3,    4},  // 10 o'clock
+  {  12,   13,   12,   12,    6,   13,    8,   17,   13,   12},  // 11 o'clock
+};
 // 80 ppem, digits 59 px tall
 static const uint8_t s_b_adv80[10] = {50, 38, 48, 46, 50, 48, 49, 44, 46, 49};
 static const int8_t s_b_lsb80[10] = {3, 6, 1, 4, 1, 2, 4, 2, 4, 4};
@@ -303,6 +341,25 @@ static const uint8_t s_b_w80[10] = {44, 23, 44, 39, 47, 43, 42, 43, 38, 42};
 static const uint8_t s_b_h80[10] = {58, 57, 57, 58, 56, 57, 57, 56, 59, 58};
 #define BMP_CAP_80 56  // flat cap height, the optical band
 #define BMP_MID_80 30   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass80[10] = {3614, 1900, 3266, 3054, 3002, 3333, 3244, 2476, 3679, 3246};
+static const int16_t s_b_cen80[10] = {200, 174, 205, 212, 226, 210, 197, 184, 185, 196};
+// Reach towards the mark, by hour and then by digit, in pixels.
+static const int8_t s_b_sup80[12][10] = {
+  {  29,   29,   29,   29,   28,   28,   28,   28,   29,   29},  // 12 o'clock
+  {  41,   39,   41,   40,   44,   46,   43,   46,   40,   41},  // 1 o'clock
+  {  46,   39,   46,   45,   48,   52,   47,   52,   44,   47},  // 2 o'clock
+  {  47,   28,   44,   43,   48,   45,   45,   44,   42,   45},  // 3 o'clock
+  {  46,   38,   52,   46,   50,   47,   47,   30,   45,   38},  // 4 o'clock
+  {  41,   38,   46,   41,   44,   41,   41,   33,   40,   36},  // 5 o'clock
+  {  29,   28,   28,   29,   28,   29,   29,   28,   29,   28},  // 6 o'clock
+  {  16,   15,   23,   17,   14,   18,   17,   21,   17,   19},  // 7 o'clock
+  {   3,   -2,   12,    5,    7,    7,    4,    8,    5,    4},  // 8 o'clock
+  {  -3,   -6,   -2,   -4,   -2,   -3,   -4,   -2,   -4,   -4},  // 9 o'clock
+  {   3,    7,    4,    3,  -10,    1,   -5,   12,    4,    4},  // 10 o'clock
+  {  16,   18,   16,   16,    8,   17,   11,   23,   17,   17},  // 11 o'clock
+};
 
 // Cuts for the minute in the circle. Index 10 of the 25 ppem set is the colon,
 // which hangs well below the cap line the digits share.
@@ -341,19 +398,31 @@ typedef struct {
   const int8_t *lsb, *rsb;
   uint8_t cap;  // flat cap height, the optical band
   uint8_t mid;  // top line down to the middle of that band
+  // Reach of each glyph towards each of the twelve hour marks. NULL on the
+  // minute, which sits in its circle rather than against a mark.
+  const int8_t (*sup)[10];
+  // Ink mass of each glyph and the middle of that mass, in eighths of a pixel
+  // from the pen. Set only where a number stands free against a mark; see
+  // prv_run_pen() for why the minute goes without.
+  const uint16_t *mass;
+  const int16_t *cen;
 } Cut;
 
 // Indexed by HourSize, which is numbered to match.
 static const Cut s_hour_cuts[4] = {
-  {s_b_adv34, s_b_top34, s_b_w34, s_b_h34, s_b_lsb34, s_b_rsb34, BMP_CAP_34, BMP_MID_34},
-  {s_b_adv48, s_b_top48, s_b_w48, s_b_h48, s_b_lsb48, s_b_rsb48, BMP_CAP_48, BMP_MID_48},
-  {s_b_adv60, s_b_top60, s_b_w60, s_b_h60, s_b_lsb60, s_b_rsb60, BMP_CAP_60, BMP_MID_60},
-  {s_b_adv80, s_b_top80, s_b_w80, s_b_h80, s_b_lsb80, s_b_rsb80, BMP_CAP_80, BMP_MID_80},
+  {s_b_adv34, s_b_top34, s_b_w34, s_b_h34, s_b_lsb34, s_b_rsb34, BMP_CAP_34, BMP_MID_34, s_b_sup34,
+   s_b_mass34, s_b_cen34},
+  {s_b_adv48, s_b_top48, s_b_w48, s_b_h48, s_b_lsb48, s_b_rsb48, BMP_CAP_48, BMP_MID_48, s_b_sup48,
+   s_b_mass48, s_b_cen48},
+  {s_b_adv60, s_b_top60, s_b_w60, s_b_h60, s_b_lsb60, s_b_rsb60, BMP_CAP_60, BMP_MID_60, s_b_sup60,
+   s_b_mass60, s_b_cen60},
+  {s_b_adv80, s_b_top80, s_b_w80, s_b_h80, s_b_lsb80, s_b_rsb80, BMP_CAP_80, BMP_MID_80, s_b_sup80,
+   s_b_mass80, s_b_cen80},
 };
 // Index 0 is the cut with the colon, index 1 the one without.
 static const Cut s_min_cuts[2] = {
-  {s_m_adv25, s_m_top25, s_m_w25, s_m_h25, s_m_lsb25, s_m_rsb25, BMP_CAP_25, BMP_MID_25},
-  {s_m_adv30, s_m_top30, s_m_w30, s_m_h30, s_m_lsb30, s_m_rsb30, BMP_CAP_30, BMP_MID_30},
+  {s_m_adv25, s_m_top25, s_m_w25, s_m_h25, s_m_lsb25, s_m_rsb25, BMP_CAP_25, BMP_MID_25, NULL, NULL, NULL},
+  {s_m_adv30, s_m_top30, s_m_w30, s_m_h30, s_m_lsb30, s_m_rsb30, BMP_CAP_30, BMP_MID_30, NULL, NULL, NULL},
 };
 // The cuts in use, so the drawing code stays free of the settings
 static const Cut *s_hcut = &s_hour_cuts[0];
@@ -445,18 +514,52 @@ static void prv_run_ink(const Cut *cut, const uint8_t *ix, unsigned n,
 }
 
 /**
- * Blits a run of glyphs with its ink box centered on `center`, raised by `lift`
- * pixels. What sits on the anchor is the ink, not the advance width: centering
- * the latter would put an asymmetric digit a pixel and a half off. The cap line
- * sits cut->mid above the anchor and each glyph hangs from it by its own
- * offset, so the round digits keep their overshoot.
+ * Pen offset from the anchor, so that the run comes out centred on it.
+ *
+ * Two rules, because two situations. A number standing free beside a mark is
+ * centred on its **ink mass**: a "1" carries nearly all of its ink in the stem,
+ * right of the middle of its box, and centring the box leaves the stem beside
+ * the mark instead of on it. A number inside a closed shape is centred on its
+ * **ink box** instead, because there the eye reads the air either side of the
+ * digits rather than their weight — measured on the two worst minutes, mass
+ * centring left the ring three pixels fuller on one side than the other, where
+ * the box keeps it even to within one.
+ *
+ * A run of odd ink width cannot sit centred on the pixel grid either way, so
+ * the half pixel has to fall on the same side as whatever the run is centred
+ * against. A mark or a circle is drawn from a point that names a pixel, which
+ * puts its own middle half a pixel to the right of it; truncating here does the
+ * same for the run.
+ */
+static int16_t prv_run_pen(const Cut *cut, const uint8_t *ix, unsigned n) {
+  if (cut->cen) {
+    uint32_t m = 0;
+    float sx = 0.0f;
+    int16_t p = 0;
+    for (unsigned i = 0; i < n; i++) {
+      uint8_t d = ix[i];
+      m += cut->mass[d];
+      sx += cut->mass[d] * (p + cut->cen[d] / 8.0f);
+      p += cut->adv[d];
+    }
+    return -(int16_t)(sx / m);
+  }
+  int16_t ink_l, ink_r;
+  prv_run_ink(cut, ix, n, &ink_l, &ink_r);
+  return -(int16_t)((ink_l + ink_r) / 2.0f);
+}
+
+/**
+ * Blits a run of glyphs centred on `center` and raised by `lift` pixels. What
+ * sits on the anchor is the ink, not the advance width: centering the latter
+ * would put an asymmetric digit a pixel and a half off. The cap line sits
+ * cut->mid above the anchor and each glyph hangs from it by its own offset, so
+ * the round digits keep their overshoot.
  */
 static void prv_blit_run(GContext *ctx, const Cut *cut, GBitmap *const *bmp,
                          const uint8_t *ix, unsigned n, GPoint center,
                          int16_t lift) {
-  int16_t ink_l, ink_r;
-  prv_run_ink(cut, ix, n, &ink_l, &ink_r);
-  int16_t pen = center.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f);
+  int16_t pen = center.x + prv_run_pen(cut, ix, n);
   int16_t cap = center.y - cut->mid - lift;
   graphics_context_set_compositing_mode(ctx, GCompOpSet);
   for (unsigned i = 0; i < n; i++) {
@@ -488,21 +591,43 @@ static float prv_hand_tip(void) {
 }
 
 /**
+ * Horizontal part of the direction each hour number faces, indexed by hour. The
+ * vertical part is already contained in the reach tables.
+ */
+static const float s_hour_dir_x[12] = {
+  0.0f, 0.5f, 0.8660254f, 1.0f, 0.8660254f, 0.5f,
+  0.0f, -0.5f, -0.8660254f, -1.0f, -0.8660254f, -0.5f,
+};
+
+/**
  * Radius that leaves a constant gap C_NUM_GAP between the ink of an hour number
  * and the inner end of its mark. A fixed radius would make the gap depend on
- * the digits and the angle, so the distance is measured from the outline
- * instead: half_w_px and half the cap height are the half-axes of the ink box,
- * r its extent along the mark direction. The box counts as a superellipse
- * (n = 4); a rectangle would give diagonal positions the distance to an empty
- * corner and push those numbers too far in.
+ * the digits and the angle, so the reach of the number towards its mark is
+ * subtracted from it.
+ *
+ * That reach is measured on the ink, per glyph and per mark, by
+ * make_digit_bitmaps.py. Estimating it from the bounding box instead costs
+ * accuracy where the box is not full: a "7" leaves its bottom left empty, and
+ * at five o'clock that is the corner facing the mark, which held the number
+ * more than two units short of the gap it was supposed to keep.
+ *
+ * Shifting a glyph along the pen line adds the shift projected onto the
+ * direction, so the reach of a run is the largest of its glyphs'.
  */
-static float prv_num_radius(float deg, float half_w_px) {
-  int32_t ta = DEG_TO_TRIGANGLE(deg);
-  float tx = prv_abs((float)sin_lookup(ta) / TRIG_MAX_RATIO) / half_w_px;
-  float ty = prv_abs((float)cos_lookup(ta) / TRIG_MAX_RATIO) / (s_hcut->cap / 2.0f);
-  float tx2 = tx * tx, ty2 = ty * ty;
-  float r = 1.0f / prv_sqrt(prv_sqrt(tx2 * tx2 + ty2 * ty2));
-  return R_TICK_INNER - C_NUM_GAP - r / s_scale;
+static float prv_num_radius(unsigned hour, const uint8_t *ix, unsigned n) {
+  float ux = s_hour_dir_x[hour];
+  // The same pen the blit will use, so the reach is measured where the ink
+  // actually lands.
+  float pen = prv_run_pen(s_hcut, ix, n);
+  float reach = pen * ux + s_hcut->sup[hour][ix[0]];
+  for (unsigned i = 1; i < n; i++) {
+    pen += s_hcut->adv[ix[i - 1]];
+    float v = pen * ux + s_hcut->sup[hour][ix[i]];
+    if (v > reach) {
+      reach = v;
+    }
+  }
+  return R_TICK_INNER - C_NUM_GAP - reach / s_scale;
 }
 
 // One mark of the scale: a round-capped stroke hanging inside C_MARK_MID. The
@@ -605,7 +730,6 @@ static void prv_draw_hour(GContext *ctx, int raw) {
     }
   }
 
-  // The radius depends on the width of the ink, so the run is measured first.
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", disp);
   uint8_t ix[3];
@@ -613,9 +737,10 @@ static void prv_draw_hour(GContext *ctx, int raw) {
   for (const char *c = buf; *c; c++) {
     ix[n++] = *c - '0';
   }
-  int16_t ink_l, ink_r;
-  prv_run_ink(s_hcut, ix, n, &ink_l, &ink_r);
-  GPoint np = prv_rot(0, -prv_num_radius(a, (ink_r - ink_l) / 2.0f), a);
+  // Every hour faces one of twelve directions, so the mark itself is the index
+  // into the reach tables.
+  unsigned dir = (unsigned)(((raw % 12) + 12) % 12);
+  GPoint np = prv_rot(0, -prv_num_radius(dir, ix, n), a);
   // Lift 0: see MIN_OPTICAL_LIFT, which applies to the minute only.
   prv_blit_run(ctx, s_hcut, s_digit_bmp, ix, n, np, 0);
 }
