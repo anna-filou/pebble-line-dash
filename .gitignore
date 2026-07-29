@@ -2,7 +2,7 @@
 build/
 .lock-waf*
 
-# Emulator screenshots (working material) — docs/screenshots/ is versioned
+# Emulator screenshots (working material) — store/screenshots/ is versioned
 /screenshots/
 
 # Release binaries live on the GitHub release, not in the tree
