@@ -91,11 +91,23 @@ resulting table.
   between "22" and "23").
 * *Note:* If you modify cut sizes, you must re-verify these distances manually.
 
-### Engine Math
+### Number Placement
 
-* **No FPU:** Watch apps do not have access to an FPU. `prv_sqrt()` uses Newton
-  iteration (seeded by halving the exponent in place) because calling `sqrtf()`
-  would fail.
+Hour numbers keep a constant gap `C_NUM_GAP` to the inner end of their mark. The
+gap is measured against the **ink**, not the bounding box: a "7" fills the top
+right of its box and leaves the bottom left empty, and at five o'clock that is
+the corner facing the mark.
+
+`make_digit_bitmaps.py` therefore measures, per glyph and per hour, how far the
+ink reaches towards that hour's mark, and emits `s_b_sup<ppem>[12][10]`. A glyph
+shifted along the pen line reaches further by the shift projected onto the
+direction, so the reach of a multi-digit number is the largest of its glyphs' —
+identical to measuring the assembled number. Cost: 480 bytes of const data for
+the four cuts, and no trigonometry or square root at draw time.
+
+Estimating the reach from the box instead left the gap between 3.2 px too small
+and 1.3 px too large at the standard cut, and between 8.5 px too small and 2.3 px
+too large at the largest one.
 
 ---
 
