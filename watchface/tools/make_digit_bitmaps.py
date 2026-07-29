@@ -109,6 +109,27 @@ def reach(m, cap, mid, k):
     return best + max(0.0, ux) + max(0.0, uy)
 
 
+def optical_centre(m):
+    """Ink mass of glyph `m`, and where its middle sits from the pen position.
+
+    An hour number stands free beside its mark, and there the eye centres what
+    it can see: a "1" carries almost all of its ink in the stem, right of the
+    middle of its box, so centring the box leaves the stem beside the mark
+    rather than on it. The minute does not get this — inside its ring the eye
+    judges the air either side of the digits, which is a box relation, and
+    centring the mass there measurably worsens it.
+    """
+    tot = 0
+    sx = 0.0
+    for y in range(m["h"]):
+        for x in range(m["w"]):
+            a = quantise(m["cov"][y][x])
+            if a:
+                tot += a
+                sx += (m["left"] + x + 0.5) * a
+    return tot, sx / tot
+
+
 def write_png(path, w, h, rgba):
     raw = b"".join(b"\x00" + bytes(rgba[y]) for y in range(h))
 
@@ -175,6 +196,13 @@ def emit(ppem, chars="0123456789", prefix="s_b"):
     # Only the hours are placed against a mark; the minute sits in its circle.
     if prefix != "s_b":
         return
+    oc = [optical_centre(g[d]) for d in range(n)]
+    print("// Ink mass of each digit, and the middle of that mass measured from"
+          " the pen\n// position in eighths of a pixel.")
+    print(f"static const uint16_t {prefix}_mass{ppem}[{n}] = {{"
+          + ", ".join(str(oc[d][0]) for d in range(n)) + "};")
+    print(f"static const int16_t {prefix}_cen{ppem}[{n}] = {{"
+          + ", ".join(str(int(round(oc[d][1] * 8))) for d in range(n)) + "};")
     print(f"// Reach towards the mark, by hour and then by digit, in pixels.")
     print(f"static const int8_t {prefix}_sup{ppem}[{HOUR_DIRS}][{n}] = {{")
     for k in range(HOUR_DIRS):

@@ -109,6 +109,28 @@ Estimating the reach from the box instead left the gap between 3.2 px too small
 and 1.3 px too large at the standard cut, and between 8.5 px too small and 2.3 px
 too large at the largest one.
 
+Sideways, the same distinction applies but the answer depends on what the number
+stands next to, and `prv_run_pen()` holds both rules:
+
+* **Free beside a mark** — hour numbers centre on their **ink mass**
+  (`s_b_mass<ppem>`, `s_b_cen<ppem>`). A "1" carries nearly all its ink in the
+  stem, right of the middle of its box; box centring left the stem 2.2 px beside
+  the mark. "17" and "18" stood 2.7 px apart in optical centre for the same
+  reason, which is what made the pair look crooked on a 24-hour dial.
+* **Inside a closed shape** — the minute centres on its **ink box**, and its cut
+  carries NULL for the two tables. There the eye reads the air either side of
+  the digits, not their weight: on the two worst minutes (`:48`, `:07`) mass
+  centring left the ring 3 px fuller on one side than the other, where the box
+  keeps it even to within 1 px. `MIN_OPTICAL_LIFT` exists for the same reason,
+  one axis over.
+
+Either way, a run of odd ink width cannot sit centred on the pixel grid. The
+half pixel is rounded so it falls on the same side as the thing being centred
+against: a mark or a circle is drawn from a point that names a pixel, which puts
+its own middle half a pixel right of it. Rounding the other way put the two half
+pixels on opposite sides and cost a whole pixel — the "0" at 23:30 covered
+columns 142-160 against a mark on 150-154.
+
 ---
 
 ## 3. Settings & Logic

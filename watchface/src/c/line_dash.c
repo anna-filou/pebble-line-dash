@@ -257,6 +257,10 @@ static const uint8_t s_b_w34[10] = {19, 11, 19, 18, 21, 18, 19, 18, 17, 19};
 static const uint8_t s_b_h34[10] = {26, 25, 25, 26, 24, 25, 25, 24, 26, 25};
 #define BMP_CAP_34 24  // flat cap height, the optical band
 #define BMP_MID_34 13   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass34[10] = {656, 346, 597, 557, 531, 607, 595, 444, 668, 595};
+static const int16_t s_b_cen34[10] = {85, 74, 87, 90, 96, 89, 83, 79, 79, 83};
 // Reach towards the mark, by hour and then by digit, in pixels.
 static const int8_t s_b_sup34[12][10] = {
   {  12,   12,   12,   12,   12,   12,   12,   12,   12,   12},  // 12 o'clock
@@ -281,6 +285,10 @@ static const uint8_t s_b_w48[10] = {28, 14, 27, 24, 29, 26, 26, 26, 24, 26};
 static const uint8_t s_b_h48[10] = {36, 35, 35, 36, 34, 35, 35, 34, 36, 35};
 #define BMP_CAP_48 34  // flat cap height, the optical band
 #define BMP_MID_48 18   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass48[10] = {1314, 697, 1199, 1108, 1099, 1212, 1185, 898, 1338, 1184};
+static const int16_t s_b_cen48[10] = {120, 104, 123, 128, 137, 126, 118, 110, 111, 118};
 // Reach towards the mark, by hour and then by digit, in pixels.
 static const int8_t s_b_sup48[12][10] = {
   {  18,   17,   18,   18,   17,   17,   17,   17,   18,   18},  // 12 o'clock
@@ -305,6 +313,10 @@ static const uint8_t s_b_w60[10] = {34, 18, 33, 30, 35, 32, 31, 33, 29, 31};
 static const uint8_t s_b_h60[10] = {44, 43, 43, 44, 42, 43, 43, 42, 44, 43};
 #define BMP_CAP_60 42  // flat cap height, the optical band
 #define BMP_MID_60 22   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass60[10] = {2034, 1071, 1849, 1717, 1682, 1877, 1823, 1388, 2076, 1821};
+static const int16_t s_b_cen60[10] = {150, 130, 154, 160, 169, 158, 147, 138, 139, 147};
 // Reach towards the mark, by hour and then by digit, in pixels.
 static const int8_t s_b_sup60[12][10] = {
   {  22,   21,   22,   22,   21,   21,   21,   21,   22,   22},  // 12 o'clock
@@ -329,6 +341,10 @@ static const uint8_t s_b_w80[10] = {44, 23, 44, 39, 47, 43, 42, 43, 38, 42};
 static const uint8_t s_b_h80[10] = {58, 57, 57, 58, 56, 57, 57, 56, 59, 58};
 #define BMP_CAP_80 56  // flat cap height, the optical band
 #define BMP_MID_80 30   // top line down to the middle of it
+// Ink mass of each digit, and the middle of that mass measured from the pen
+// position in eighths of a pixel.
+static const uint16_t s_b_mass80[10] = {3614, 1900, 3266, 3054, 3002, 3333, 3244, 2476, 3679, 3246};
+static const int16_t s_b_cen80[10] = {200, 174, 205, 212, 226, 210, 197, 184, 185, 196};
 // Reach towards the mark, by hour and then by digit, in pixels.
 static const int8_t s_b_sup80[12][10] = {
   {  29,   29,   29,   29,   28,   28,   28,   28,   29,   29},  // 12 o'clock
@@ -385,19 +401,28 @@ typedef struct {
   // Reach of each glyph towards each of the twelve hour marks. NULL on the
   // minute, which sits in its circle rather than against a mark.
   const int8_t (*sup)[10];
+  // Ink mass of each glyph and the middle of that mass, in eighths of a pixel
+  // from the pen. Set only where a number stands free against a mark; see
+  // prv_run_pen() for why the minute goes without.
+  const uint16_t *mass;
+  const int16_t *cen;
 } Cut;
 
 // Indexed by HourSize, which is numbered to match.
 static const Cut s_hour_cuts[4] = {
-  {s_b_adv34, s_b_top34, s_b_w34, s_b_h34, s_b_lsb34, s_b_rsb34, BMP_CAP_34, BMP_MID_34, s_b_sup34},
-  {s_b_adv48, s_b_top48, s_b_w48, s_b_h48, s_b_lsb48, s_b_rsb48, BMP_CAP_48, BMP_MID_48, s_b_sup48},
-  {s_b_adv60, s_b_top60, s_b_w60, s_b_h60, s_b_lsb60, s_b_rsb60, BMP_CAP_60, BMP_MID_60, s_b_sup60},
-  {s_b_adv80, s_b_top80, s_b_w80, s_b_h80, s_b_lsb80, s_b_rsb80, BMP_CAP_80, BMP_MID_80, s_b_sup80},
+  {s_b_adv34, s_b_top34, s_b_w34, s_b_h34, s_b_lsb34, s_b_rsb34, BMP_CAP_34, BMP_MID_34, s_b_sup34,
+   s_b_mass34, s_b_cen34},
+  {s_b_adv48, s_b_top48, s_b_w48, s_b_h48, s_b_lsb48, s_b_rsb48, BMP_CAP_48, BMP_MID_48, s_b_sup48,
+   s_b_mass48, s_b_cen48},
+  {s_b_adv60, s_b_top60, s_b_w60, s_b_h60, s_b_lsb60, s_b_rsb60, BMP_CAP_60, BMP_MID_60, s_b_sup60,
+   s_b_mass60, s_b_cen60},
+  {s_b_adv80, s_b_top80, s_b_w80, s_b_h80, s_b_lsb80, s_b_rsb80, BMP_CAP_80, BMP_MID_80, s_b_sup80,
+   s_b_mass80, s_b_cen80},
 };
 // Index 0 is the cut with the colon, index 1 the one without.
 static const Cut s_min_cuts[2] = {
-  {s_m_adv25, s_m_top25, s_m_w25, s_m_h25, s_m_lsb25, s_m_rsb25, BMP_CAP_25, BMP_MID_25, NULL},
-  {s_m_adv30, s_m_top30, s_m_w30, s_m_h30, s_m_lsb30, s_m_rsb30, BMP_CAP_30, BMP_MID_30, NULL},
+  {s_m_adv25, s_m_top25, s_m_w25, s_m_h25, s_m_lsb25, s_m_rsb25, BMP_CAP_25, BMP_MID_25, NULL, NULL, NULL},
+  {s_m_adv30, s_m_top30, s_m_w30, s_m_h30, s_m_lsb30, s_m_rsb30, BMP_CAP_30, BMP_MID_30, NULL, NULL, NULL},
 };
 // The cuts in use, so the drawing code stays free of the settings
 static const Cut *s_hcut = &s_hour_cuts[0];
@@ -489,24 +514,52 @@ static void prv_run_ink(const Cut *cut, const uint8_t *ix, unsigned n,
 }
 
 /**
- * Blits a run of glyphs with its ink box centered on `center`, raised by `lift`
- * pixels. What sits on the anchor is the ink, not the advance width: centering
- * the latter would put an asymmetric digit a pixel and a half off. The cap line
- * sits cut->mid above the anchor and each glyph hangs from it by its own
- * offset, so the round digits keep their overshoot.
+ * Pen offset from the anchor, so that the run comes out centred on it.
+ *
+ * Two rules, because two situations. A number standing free beside a mark is
+ * centred on its **ink mass**: a "1" carries nearly all of its ink in the stem,
+ * right of the middle of its box, and centring the box leaves the stem beside
+ * the mark instead of on it. A number inside a closed shape is centred on its
+ * **ink box** instead, because there the eye reads the air either side of the
+ * digits rather than their weight — measured on the two worst minutes, mass
+ * centring left the ring three pixels fuller on one side than the other, where
+ * the box keeps it even to within one.
+ *
+ * A run of odd ink width cannot sit centred on the pixel grid either way, so
+ * the half pixel has to fall on the same side as whatever the run is centred
+ * against. A mark or a circle is drawn from a point that names a pixel, which
+ * puts its own middle half a pixel to the right of it; truncating here does the
+ * same for the run.
+ */
+static int16_t prv_run_pen(const Cut *cut, const uint8_t *ix, unsigned n) {
+  if (cut->cen) {
+    uint32_t m = 0;
+    float sx = 0.0f;
+    int16_t p = 0;
+    for (unsigned i = 0; i < n; i++) {
+      uint8_t d = ix[i];
+      m += cut->mass[d];
+      sx += cut->mass[d] * (p + cut->cen[d] / 8.0f);
+      p += cut->adv[d];
+    }
+    return -(int16_t)(sx / m);
+  }
+  int16_t ink_l, ink_r;
+  prv_run_ink(cut, ix, n, &ink_l, &ink_r);
+  return -(int16_t)((ink_l + ink_r) / 2.0f);
+}
+
+/**
+ * Blits a run of glyphs centred on `center` and raised by `lift` pixels. What
+ * sits on the anchor is the ink, not the advance width: centering the latter
+ * would put an asymmetric digit a pixel and a half off. The cap line sits
+ * cut->mid above the anchor and each glyph hangs from it by its own offset, so
+ * the round digits keep their overshoot.
  */
 static void prv_blit_run(GContext *ctx, const Cut *cut, GBitmap *const *bmp,
                          const uint8_t *ix, unsigned n, GPoint center,
                          int16_t lift) {
-  int16_t ink_l, ink_r;
-  prv_run_ink(cut, ix, n, &ink_l, &ink_r);
-  // A run of odd ink width cannot sit centred on the pixel grid, so the half
-  // pixel has to fall on the same side as everything it is centred against. A
-  // mark or a circle is drawn from a point that names a pixel, which puts its
-  // own middle half a pixel to the right of it; rounding the half width down
-  // does the same for the run. Rounding up put the two half pixels on opposite
-  // sides, and the number came out a whole pixel left of its mark.
-  int16_t pen = center.x - (int16_t)((ink_l + ink_r) / 2.0f);
+  int16_t pen = center.x + prv_run_pen(cut, ix, n);
   int16_t cap = center.y - cut->mid - lift;
   graphics_context_set_compositing_mode(ctx, GCompOpSet);
   for (unsigned i = 0; i < n; i++) {
@@ -562,10 +615,10 @@ static const float s_hour_dir_x[12] = {
  * direction, so the reach of a run is the largest of its glyphs'.
  */
 static float prv_num_radius(unsigned hour, const uint8_t *ix, unsigned n) {
-  int16_t ink_l, ink_r;
-  prv_run_ink(s_hcut, ix, n, &ink_l, &ink_r);
   float ux = s_hour_dir_x[hour];
-  float pen = -((ink_l + ink_r) / 2.0f);
+  // The same pen the blit will use, so the reach is measured where the ink
+  // actually lands.
+  float pen = prv_run_pen(s_hcut, ix, n);
   float reach = pen * ux + s_hcut->sup[hour][ix[0]];
   for (unsigned i = 1; i < n; i++) {
     pen += s_hcut->adv[ix[i - 1]];
