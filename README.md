@@ -17,8 +17,7 @@ Line Dash focuses on minimalistic, intuitive timekeeping. It is highly customiza
 
 ## Key Features
 
-* **Highly Customizable:** Fine-tune the design through the settings
-  menu: choose between 3 scale divisions (Quarters, Tenths, Classic), 3 hand styles, 4 numeral sizes, and a custom accent color.
+* **Highly Customizable:** Choose between 3 scale divisions (Quarters, Tenths, Classic), 3 hand styles, 4 numeral sizes, toggle the digital minute circle, and select a custom accent color.
 * **On-Demand Date & Battery Pill:**   A wrist shake slides in an overlay showing the localized date; a second shake
   switches to an animated battery gauge.
 * **Smart Charging Gauge:** When plugged in, the animated battery pill
