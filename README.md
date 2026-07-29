@@ -6,12 +6,23 @@ Line Dash focuses on minimalistic, intuitive timekeeping. It is highly customiza
 
 <table align="center"><tr>
 <td align="center" width="290">
+  <img src="store/screenshots/emery/1-dial.png" width="185" alt="Line Dash on the Time 2"><br>
+  <sub>Pebble Time 2</sub>
+</td>
+<td align="center" width="290">
   <img src="store/screenshots/gabbro/1-dial.png" width="240" alt="Line Dash on the Round 2"><br>
   <sub>Pebble Round 2</sub>
 </td>
+</tr></table>
+
+<table align="center"><tr>
 <td align="center" width="290">
-  <img src="store/screenshots/emery/1-dial.png" width="185" alt="Line Dash on the Time 2"><br>
-  <sub>Pebble Time 2</sub>
+  <img src="store/screenshots/gabbro/2-date.png" width="240" alt="Date pill after a wrist shake"><br>
+  <sub>One shake — the date</sub>
+</td>
+<td align="center" width="290">
+  <img src="store/screenshots/gabbro/3-battery.png" width="240" alt="Battery gauge after a second shake"><br>
+  <sub>Another — the battery</sub>
 </td>
 </tr></table>
 
@@ -30,17 +41,6 @@ Line Dash focuses on minimalistic, intuitive timekeeping. It is highly customiza
 * **Highly Efficient:** To minimize battery drain, the native C engine actively culls off-screen geometry, calculating and drawing only the marks currently visible on the display.
 * **Strictly Private:** Runs entirely on-device with no network requests or
   companion services.
-
-<table align="center"><tr>
-<td align="center" width="290">
-  <img src="store/screenshots/gabbro/2-date.png" width="240" alt="Date pill after a wrist shake"><br>
-  <sub>One shake — the date</sub>
-</td>
-<td align="center" width="290">
-  <img src="store/screenshots/gabbro/3-battery.png" width="240" alt="Battery gauge after a second shake"><br>
-  <sub>Another — the battery</sub>
-</td>
-</tr></table>
 
 ---
 
