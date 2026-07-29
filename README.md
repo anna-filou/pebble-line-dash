@@ -45,8 +45,7 @@ Line Dash focuses on minimalistic, intuitive timekeeping. It is highly customiza
 
 ## Installation
 
-The easiest way to install Line Dash is via the Rebble app: simply open the app
-and search for **Line Dash**.
+Open the Pebble app on your phone and search the appstore for **Line Dash**.
 
 Alternatively, you can download the latest `.pbw` file from the
 [Releases](https://github.com/pagnotta/pebble-line-dash/releases) page and
