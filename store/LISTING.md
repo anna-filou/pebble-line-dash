@@ -29,31 +29,34 @@ tools and libraries, which is a separate thing from the store.
 
 ## Description
 
-Max 1600 characters; this is 1237.
+Max 1600 characters; this is 1110. Kept in step with the feature list in the
+main README — if one changes, change the other.
 
 ```
-Line Dash puts the hour on a scale that rolls past a fixed hand, instead of
-hands sweeping a static face. The current hour sits under the tip, the hours
-ahead curve away — you read the time at a glance and see where the day is
-heading.
+A stylish, minimalist analog watchface for the Pebble Time 2 and Round 2.
 
-- Rolling hour scale, ruled down to five minutes: pick quarters, tenths or the
-  quieter classic marks
-- The digital minute rides in a circle on the hand
-- A wrist shake brings up a pill with the weekday and date, in the language
-  the watch is set to
-- Shake again and the pill turns into a battery gauge: the level sweeps in
-  from the left, green above 50%, yellow above 20%, red below
-- On the charger the gauge comes up by itself and stays, tracking the level as
-  it climbs, with a bolt while charging
-- Cycling and running are filtered out, so the pill stays down while you move
-- Settings: three scales, hour numbers in four sizes, shake and
-  battery page on/off, a colon before the minute if you want one, three hand
-  lengths, accent color
+Line Dash focuses on minimalistic, intuitive timekeeping. It is highly customizable and features a clean, beautiful analog watchface with curated typography for a functional and clutter-free time display.
 
-Drawn natively for the Pebble Time 2 and Round 2 displays — identical stroke
-weights on both, with the round display showing more of the dial rather than a
-magnified crop of it.
+TAILORED DESIGN
+Carefully tuned scales and custom-rendered, antialiased bitmaps work together
+to create a balanced, ultra-sharp analog dial.
+
+HIGHLY CUSTOMIZABLE
+Choose between 3 scale divisions (Quarters, Tenths, Classic), 3 hand styles,
+4 numeral sizes, toggle the digital minute circle, and select a custom accent
+color.
+
+DATE & BATTERY ON DEMAND
+A wrist shake slides in an overlay showing the localized date; a second shake
+switches to an animated battery gauge. On the charger the gauge comes up by
+itself and stays until you unplug.
+
+SMART MOTION FILTER
+Sustained motion like running or cycling is detected automatically, and the
+pill stays hidden so nothing pops up while you move.
+
+STRICTLY PRIVATE
+Runs entirely on-device. No network requests, no companion service.
 
 Free and open source.
 ```
