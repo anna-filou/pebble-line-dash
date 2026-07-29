@@ -500,7 +500,13 @@ static void prv_blit_run(GContext *ctx, const Cut *cut, GBitmap *const *bmp,
                          int16_t lift) {
   int16_t ink_l, ink_r;
   prv_run_ink(cut, ix, n, &ink_l, &ink_r);
-  int16_t pen = center.x - (int16_t)((ink_l + ink_r) / 2.0f + 0.5f);
+  // A run of odd ink width cannot sit centred on the pixel grid, so the half
+  // pixel has to fall on the same side as everything it is centred against. A
+  // mark or a circle is drawn from a point that names a pixel, which puts its
+  // own middle half a pixel to the right of it; rounding the half width down
+  // does the same for the run. Rounding up put the two half pixels on opposite
+  // sides, and the number came out a whole pixel left of its mark.
+  int16_t pen = center.x - (int16_t)((ink_l + ink_r) / 2.0f);
   int16_t cap = center.y - cut->mid - lift;
   graphics_context_set_compositing_mode(ctx, GCompOpSet);
   for (unsigned i = 0; i < n; i++) {
