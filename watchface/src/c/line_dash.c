@@ -69,8 +69,6 @@
 #define C_PILL_PAD 14.0f      // horizontal padding beyond the widest text line
 #define C_PILL_BORDER 4.0f    // border thickness
 #define C_PILL_R 10.0f        // corner radius
-#define C_PILL_SMALL_Y 11.0f  // weekday line offset above the center
-#define C_PILL_BIG_Y 13.0f    // date line offset below the center
 #define C_PILL_GAP 4.0f       // dark gap between the border and the battery level
 #define C_PILL_CLEAR 10.0f    // extra travel so the parked pill is fully off-screen
 #define C_BOLT_W 9.0f         // charging bolt, drawn inside the pill on the left
@@ -106,6 +104,17 @@
 #define PILL_SMALL_DY 15
 #define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
 #define PILL_BIG_DY 19
+
+// The two lines are laid out on their cap boxes rather than on the font's line
+// box, which carries an ascender and a leading the pill has no room for.
+// Measured off the rendered glyphs; in pixels, like the fonts, and the same on
+// both platforms because the pill scales to the same 54 px inside on each.
+#define PILL_SMALL_CAP 17
+#define PILL_BIG_CAP 21
+#define PILL_ACCENT 6      // how far Á É Ä Û ... reach over the cap line
+#define PILL_TAIL 5        // how far Q and Ç reach under the baseline
+#define PILL_LINE_GAP 6    // weekday baseline to the cap line of the date
+#define PILL_MARK_CLEAR 2  // left free where a mark hangs into that gap
 
 // ==========================================================================
 // Settings and state
@@ -816,6 +825,30 @@ static void prv_upcase(char *s) {
   }
 }
 
+// True if the line reaches above the cap line. After prv_upcase() the only
+// letters that do are the Latin-1 supplement ones, which all lead with 0xC3 —
+// bar the cedilla and the slashed O, whose marks stay inside the cap. An
+// accent this does not know about counts as tall, which is the safe way round.
+static bool prv_is_tall(const char *s) {
+  for (const unsigned char *c = (const unsigned char *)s; c[0] && c[1]; c++) {
+    if (c[0] == 0xC3 && c[1] != 0x87 && c[1] != 0x98) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// And true if it hangs under the baseline, which in this face is the cedilla
+// and the tail of the Q. Portuguese brings both, in TERÇA and in QUARTA.
+static bool prv_is_deep(const char *s) {
+  for (const unsigned char *c = (const unsigned char *)s; c[0]; c++) {
+    if (c[0] == 'Q' || (c[0] == 0xC3 && c[1] == 0x87)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Both flags are needed: is_charging drops to false once the watch is full.
 static bool prv_is_plugged(BatteryChargeState c) {
   return c.is_charging || c.is_plugged;
@@ -913,11 +946,36 @@ static void prv_pill_draw(Layer *layer, GContext *ctx) {
       gpath_draw_filled(ctx, s_bolt_path);
     }
   } else {
+    // Centred on the ink these two names actually put on screen, so the room
+    // an accent needs comes out of the margins the line without one does not.
+    // Reserving it for the whole language instead is what would leave MONTAG
+    // sitting 5 px too low all year for the sake of MÄR, or TERÇA for SÁBADO.
+    // The layout moves up to 3 px on the days and in the months that carry a
+    // mark, which nothing on screen is there to be compared against.
+    //
+    // Over the weekday the accent needs room of its own, since there is only
+    // the border above it. What hangs into the gap between the lines does not:
+    // a mark over one letter or a tail under one is a small thing, so it is
+    // enough to widen the gap until the clearance below it is back.
+    int16_t reach = prv_is_tall(wday) ? PILL_ACCENT : 0;
+    int16_t into = (prv_is_deep(wday) ? PILL_TAIL : 0)
+                   + (prv_is_tall(date) ? PILL_ACCENT : 0);
+    int16_t gap = into + PILL_MARK_CLEAR;
+    if (gap < PILL_LINE_GAP) {
+      gap = PILL_LINE_GAP;  // nothing hangs in, so the gap is the plain one
+    }
+    int16_t block = reach + PILL_SMALL_CAP + gap + PILL_BIG_CAP;
+    if (block > inner.size.h) {
+      gap -= block - inner.size.h;  // no locale reaches this; the border still holds
+      block = inner.size.h;
+    }
+    int16_t cap_top = inner.origin.y + (inner.size.h - block) / 2 + reach;
     prv_draw_text_centered(ctx, wday, s_pill_small_font,
-                           GPoint(c.x, c.y - (int16_t)(C_PILL_SMALL_Y * s_scale)),
+                           GPoint(c.x, cap_top + PILL_SMALL_CAP / 2),
                            PILL_SMALL_DY);
     prv_draw_text_centered(ctx, date, s_pill_big_font,
-                           GPoint(c.x, c.y + (int16_t)(C_PILL_BIG_Y * s_scale)),
+                           GPoint(c.x, cap_top + PILL_SMALL_CAP + gap
+                                       + PILL_BIG_CAP / 2),
                            PILL_BIG_DY);
   }
 }

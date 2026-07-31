@@ -583,7 +583,7 @@
           "type": "font",
           "name": "FONT_MONTSERRAT_P24",
           "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
+          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÌÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
             "emery",
             "gabbro"
@@ -593,7 +593,7 @@
           "type": "font",
           "name": "FONT_MONTSERRAT_P30",
           "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÎÏÔÙÛÇÍÓÚÑ]",
+          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÌÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
             "emery",
             "gabbro"
