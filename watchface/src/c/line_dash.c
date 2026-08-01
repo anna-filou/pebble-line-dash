@@ -855,11 +855,14 @@ static bool prv_is_plugged(BatteryChargeState c) {
 }
 
 // Traffic-light coding. The darker shades keep the white percentage readable.
+// The steps sit low because the watch runs for weeks: half a charge is days of
+// wear away from the charger, and a colour that warns half the time is one the
+// eye stops reading.
 static GColor prv_batt_color(int pct) {
-  if (pct <= 20) {
+  if (pct <= 10) {
     return GColorDarkCandyAppleRed;
   }
-  if (pct <= 50) {
+  if (pct <= 25) {
     return GColorChromeYellow;  // GColorOrange reads as another red next to the accent
   }
   return GColorIslamicGreen;
