@@ -15,31 +15,13 @@ Line Dash focuses on minimalistic, intuitive timekeeping. It is highly customiza
 </td>
 </tr></table>
 
-<table align="center"><tr>
-<td align="center" width="290">
-  <img src="store/screenshots/gabbro/2-date.png" width="240" alt="Date pill after a wrist shake"><br>
-  <sub>One shake — the date</sub>
-</td>
-<td align="center" width="290">
-  <img src="store/screenshots/gabbro/3-battery.png" width="240" alt="Battery gauge after a second shake"><br>
-  <sub>Another — the battery</sub>
-</td>
-</tr></table>
-
 ## Key Features
 
 * **Tailored Design:** Carefully tuned scales and custom-rendered, antialiased bitmaps work together to create a perfectly balanced, ultra-sharp analog dial.
 * **Highly Customizable:** Choose between 3 scale divisions (Quarters, Tenths, Classic), 3 hand styles, 4 numeral sizes, toggle the digital minute circle, and select a custom accent color.
-* **On-Demand Date & Battery Pill:**   A wrist shake slides in an overlay showing the localized date; a second shake
-  switches to an animated battery gauge.
-* **Smart Charging Gauge:** When plugged in, the animated battery pill
-  automatically slides into view. It remains on screen to track your current charge level with a color-coded bar.
-* **Smart Motion Filter:** Automatically detects sustained motion (like running or cycling) and keeps the info pill hidden to prevent unwanted pop-ups during workouts.
 * **12/24-Hour Support:** The dial automatically adapts to your system
   preferences for 12- or 24-hour time display.
 * **Highly Efficient:** To minimize battery drain, the native C engine actively culls off-screen geometry, calculating and drawing only the marks currently visible on the display.
-* **Strictly Private:** Runs entirely on-device with no network requests or
-  companion services.
 
 ---
 

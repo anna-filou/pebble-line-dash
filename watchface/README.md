@@ -49,44 +49,16 @@ engine:
   geometric center to correct this. Hour numbers don't need this, as they hang
   free.
 
-### The Date Pill
+### Date Type
 
-The pill is set in **Montserrat SemiBold** (1-bit font) because it carries
-letters in every language the watch speaks. Jost hangs its 'J' below the
-baseline, which would drop French (`JEUDI`) into the date line. Montserrat sets
-the J on the baseline, keeping the pill's proportions intact.
-
-**Vertical placement** goes by cap box, not by the font's line box, and is
-measured off the two names actually about to be drawn. The interior is 54 px on
-both platforms and holds 17 px of weekday cap and 21 px of date cap, which
-leaves 16 px of air — not enough to reserve room for every diacritic at once:
-
-| | over the cap | under the baseline |
-| --- | --- | --- |
-| Weekday | `MIÉRCOLES` `SÁBADO` (es, pt), `LUNEDÌ` … (it) | `TERÇA` `QUARTA` (pt) |
-| Month | `MÄR` (de), `FÉVR` `AOÛT` `DÉC` (fr) | — |
-
-Reserving that room for the whole language is what the layout used to do by
-having fixed offsets, and it cost the languages that need none of it: English
-ran 7 px above the weekday against 2 px below the date. Since no month
-abbreviation descends, the space under the date was pure waste.
-
-`prv_is_tall()` and `prv_is_deep()` therefore test the strings in hand, and the
-block is centred on the ink that results. Over the weekday an accent gets room
-of its own — there is only the border above it. What hangs into the gap between
-the lines does not: it is a mark over one letter or a tail under one, so the gap
-merely widens until `PILL_MARK_CLEAR` is back. That is what keeps German at the
-same spacing as English for the eleven months that are not `MÄR`.
-
-The cost is that the block moves up to 3 px on the days and in the months that
-carry a mark. Reading it per language instead would hold it still, but then
-`MONTAG` sits 5 px low all year for the sake of `MÄR`, and `TERÇA` for `SÁBADO`
-— and there is nothing on screen to compare yesterday's pill against.
+**Montserrat SemiBold** (1-bit font) is bundled for the date, because it
+carries letters in every language the watch speaks. Jost hangs its 'J' below the
+baseline, which would drop French (`JEUDI`) and `JAN` / `JUN` / `JUL` below the
+line. Montserrat sets the J on the baseline.
 
 > *Note:* the font's `characterRegex` in `package.json` is a whitelist, so a
 > letter missing from it has no glyph at all. Five of the seven Italian weekdays
-> end in `Ì` — it carries the grave the other four I forms in the list do not,
-> and had to be added on its own.
+> end in `Ì`, which had to be added on its own.
 
 > **Regenerating Font Bitmaps**
 > ```bash
@@ -195,12 +167,6 @@ legacy migrations for anyone modifying the code.
 * **Accent Color:** Hand and minute circle (default red). Arrives as a hex value
   and goes through `GColorFromHEX()`, which snaps it to the nearest of the 64
   colors the display can show.
-* **Show on shake (Motion Filter):** Sustained motion hides the pill. The trigger
-  is **4 taps spaced less than 20s apart** (meaning a burst can span up to a
-  minute). It requires a full **60 seconds of calm** to reset. This distinct
-  timing prevents stopping at a junction from re-enabling the pill mid-ride.
-* **Battery on second shake:** A second shake turns the date pill into a battery
-  gauge. On the charger, it comes up automatically and stays up until unplugged.
 
 ---
 

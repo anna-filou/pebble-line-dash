@@ -79,27 +79,6 @@ module.exports = [
     ]
   },
   {
-    "type": "section",
-    "items": [
-      {
-        "type": "heading",
-        "defaultValue": "Date pill"
-      },
-      {
-        "type": "toggle",
-        "messageKey": "SHAKE_PILL",
-        "label": "Show on shake",
-        "defaultValue": true
-      },
-      {
-        "type": "toggle",
-        "messageKey": "PILL_BATTERY",
-        "label": "Battery on second shake",
-        "defaultValue": true
-      }
-    ]
-  },
-  {
     "type": "button",
     "id": "donate_button",
     "primary": false,

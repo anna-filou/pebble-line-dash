@@ -7,11 +7,8 @@
  * are in reference units against a REF_H-tall screen and scaled at runtime, so
  * one set of numbers serves both displays.
  *
- * A pill slides in from the top on a wrist shake, showing the date; a second
- * shake turns it into a battery gauge.
- *
  * Sections: design constants, settings and state, geometry, type, dial, date
- * pill, pill animation and state, services, and setup at the end.
+ * and battery, services, and setup at the end.
  *
  * @author Patrick Heeren (pagnotta)
  * @license MIT
@@ -60,30 +57,6 @@
 // cleanly. A dot stays small while keeping the full stroke weight.
 #define C_DOT5_W 3.0f          // 5-minute dot, tenths scale only
 
-// --- Date pill ---
-// Slides in from the top like a system notification.
-#define PILL_TIMEOUT_MS 5000
-#define PILL_SLIDE_MS 300
-#define PILL_FILL_MS 450      // battery level sweeping in / out
-#define C_PILL_HALF_H 29.0f   // pill half height
-#define C_PILL_PAD 14.0f      // horizontal padding beyond the widest text line
-#define C_PILL_BORDER 4.0f    // border thickness
-#define C_PILL_R 10.0f        // corner radius
-#define C_PILL_GAP 4.0f       // dark gap between the border and the battery level
-#define C_PILL_CLEAR 10.0f    // extra travel so the parked pill is fully off-screen
-#define C_BOLT_W 9.0f         // charging bolt, drawn inside the pill on the left
-#define C_BOLT_H 22.0f
-#define C_BOLT_GAP 6.0f       // space between the bolt and the percentage
-
-// Cycling and running keep the tap sensor firing. SHAKE_BURST_N taps spaced
-// less than SHAKE_BURST_S apart count as sustained motion and the pill leaves;
-// the count sits above the two or three taps it takes to page through it.
-// Coming back needs the longer calm of SHAKE_RELEASE_S, so a pause at a
-// junction does not hand the pill back for the next stretch of road.
-#define SHAKE_BURST_S 20
-#define SHAKE_BURST_N 4
-#define SHAKE_RELEASE_S 60
-
 // Element radii relative to C_RADIUS. Each offset fixes that element's place
 // on screen, which leaves C_RADIUS alone in control of the curvature: a smaller
 // radius curves the scale more sharply and brings more hours into view.
@@ -94,28 +67,6 @@
 #define C_HAND_CLEAR 15.0f             // hand tip reach past the scale line
 #define C_HAND_TIP_BACK 4.5f           // short hand stops this far inside it
 
-// The pill is the only place set from a font, carrying letters in every
-// language the watch speaks. Its face differs from the dial's on purpose: the
-// dial face hangs its J below the baseline, where French JEUDI and the month
-// abbreviations JAN / JUN / JUL would drop into the line below.
-// DY is the distance from the top of the drawing box to the visual center of
-// the glyphs, which prv_draw_text_centered() places on its anchor.
-#define PILL_SMALL_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P24
-#define PILL_SMALL_DY 15
-#define PILL_BIG_FONT_RES RESOURCE_ID_FONT_MONTSERRAT_P30
-#define PILL_BIG_DY 19
-
-// The two lines are laid out on their cap boxes rather than on the font's line
-// box, which carries an ascender and a leading the pill has no room for.
-// Measured off the rendered glyphs; in pixels, like the fonts, and the same on
-// both platforms because the pill scales to the same 54 px inside on each.
-#define PILL_SMALL_CAP 17
-#define PILL_BIG_CAP 21
-#define PILL_ACCENT 6      // how far Á É Ä Û ... reach over the cap line
-#define PILL_TAIL 5        // how far Q and Ç reach under the baseline
-#define PILL_LINE_GAP 6    // weekday baseline to the cap line of the date
-#define PILL_MARK_CLEAR 2  // left free where a mark hangs into that gap
-
 // ==========================================================================
 // Settings and state
 // ==========================================================================
@@ -123,9 +74,9 @@
 #define PERSIST_KEY_HAND_FULL 1
 #define PERSIST_KEY_ACCENT 2
 #define PERSIST_KEY_SHOW_MINUTE 3
-#define PERSIST_KEY_PILL_BATTERY 4
+#define PERSIST_KEY_PILL_BATTERY 4  // retired with the date pill; do not reuse
 #define PERSIST_KEY_FINE_TICKS 5   // no longer written; read to migrate to SCALE_STYLE
-#define PERSIST_KEY_SHAKE_PILL 6
+#define PERSIST_KEY_SHAKE_PILL 6    // retired with the date pill; do not reuse
 #define PERSIST_KEY_MINUTE_COLON 7
 #define PERSIST_KEY_HAND_MODE 8
 #define PERSIST_KEY_HOUR_SIZE 10  // no longer written; read to migrate to HOUR_SIZE_4
@@ -133,19 +84,7 @@
 #define PERSIST_KEY_SCALE_STYLE 11
 
 static Window *s_window;
-static Layer *s_dial_layer, *s_pill_layer;
-static GFont s_pill_small_font, s_pill_big_font;
-
-static enum { PILL_HIDDEN, PILL_IN, PILL_SHOWN, PILL_OUT } s_pill_state;
-static AppTimer *s_pill_timer;
-
-// s_fill is the animated 0..1 fraction of the battery level drawn so far,
-// s_fill_from and s_fill_to the ends of the running animation.
-static bool s_pill_page_batt;
-static float s_fill, s_fill_from, s_fill_to;
-static Animation *s_fill_anim;
-static bool s_was_plugged;      // last known plug state, to spot the transition
-static bool s_charge_dismissed; // gauge shaken away for this charging session
+static Layer *s_dial_layer;
 
 // Hand shapes. 0 and 1 are what PERSIST_KEY_HAND_FULL held as a boolean, so
 // that key migrates by being read as this enum.
@@ -167,11 +106,6 @@ typedef enum {
 static bool s_show_minute;   // draw the minute circle at all
 static bool s_minute_colon; // prefix the minute with a colon, smaller type
 static uint8_t s_hour_size; // HourSize: which hour cut is in use
-static bool s_pill_battery;  // enable the battery page
-static bool s_shake_pill;    // let a wrist shake bring the pill up at all
-static time_t s_last_tap;    // for spotting sustained motion
-static uint8_t s_tap_run;    // taps so far inside the burst window
-static bool s_shake_muted;   // sustained motion seen, waiting for calm
 // Three complete scales rather than two switches to combine. 0 and 1 match the
 // boolean in PERSIST_KEY_FINE_TICKS, which migrates by being read as this enum.
 typedef enum {
@@ -194,10 +128,6 @@ static GPath *s_hand_path;
 // Square-ended scale bar, rewritten per mark and drawn through this one path
 static GPoint s_bar_points[4];
 static GPath *s_bar_path;
-
-// Charging bolt polygon, likewise in scaled screen units
-static GPoint s_bolt_points[6];
-static GPath *s_bolt_path;
 
 // The single time reading a frame is built from — hand angle, hours, minute
 // and date all come out of this, so a frame cannot straddle a minute boundary.
@@ -234,18 +164,6 @@ static void prv_set_rotc(void) {
 // ==========================================================================
 // Type
 // ==========================================================================
-
-// Draws text with its visual center on `center`; dy = measured distance
-// from the drawing box top to the visual glyph center for that font. The box
-// spans a full screen width either side of the anchor: a fixed width would
-// clip the longest localized weekdays (DONNERSTAG is 222 px in the gabbro
-// pill font), and off-screen parts of the box cost nothing.
-static void prv_draw_text_centered(GContext *ctx, const char *str, GFont font,
-                                   GPoint center, int16_t dy) {
-  GRect box = GRect(center.x - s_w, center.y - dy, s_w * 2, dy * 2 + 10);
-  graphics_draw_text(ctx, str, font, box, GTextOverflowModeFill,
-                     GTextAlignmentCenter, NULL);
-}
 
 // The dial numbers are blitted from bitmaps rather than set from a font, which
 // is what makes them antialiased: the font pipeline rasters glyphs to one bit
@@ -802,15 +720,17 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
                        prv_rot(0, -(prv_hand_tip() - C_HAND_W / 2), s_angle));
   }
 
-  // Suppressed while the pill is up, so no half-covered ring shows behind it.
-  if (prv_minute_visible() && s_pill_state == PILL_HIDDEN) {
+  if (prv_minute_visible()) {
     prv_draw_minute_circle(ctx);
   }
 }
 
 // ==========================================================================
-// Date pill
+// Date and battery
 // ==========================================================================
+//
+// Data for the complications. Nothing here draws yet; the dial will place
+// these once the complication layout exists.
 
 // Uppercases in place, including the UTF-8 Latin-1 supplement (ä→Ä), which
 // localized strftime output contains and toupper() alone would leave.
@@ -825,28 +745,14 @@ static void prv_upcase(char *s) {
   }
 }
 
-// True if the line reaches above the cap line. After prv_upcase() the only
-// letters that do are the Latin-1 supplement ones, which all lead with 0xC3 —
-// bar the cedilla and the slashed O, whose marks stay inside the cap. An
-// accent this does not know about counts as tall, which is the safe way round.
-static bool prv_is_tall(const char *s) {
-  for (const unsigned char *c = (const unsigned char *)s; c[0] && c[1]; c++) {
-    if (c[0] == 0xC3 && c[1] != 0x87 && c[1] != 0x98) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// And true if it hangs under the baseline, which in this face is the cedilla
-// and the tail of the Q. Portuguese brings both, in TERÇA and in QUARTA.
-static bool prv_is_deep(const char *s) {
-  for (const unsigned char *c = (const unsigned char *)s; c[0]; c++) {
-    if (c[0] == 'Q' || (c[0] == 0xC3 && c[1] == 0x87)) {
-      return true;
-    }
-  }
-  return false;
+// Weekday and "day month" in the watch's language, uppercased, from the same
+// time reading as the dial.
+static void __attribute__((unused)) prv_date_strings(char *wday, size_t wday_n,
+                                                     char *date, size_t date_n) {
+  strftime(wday, wday_n, "%A", &s_now);
+  strftime(date, date_n, "%d %b", &s_now);
+  prv_upcase(wday);
+  prv_upcase(date);
 }
 
 // Both flags are needed: is_charging drops to false once the watch is full.
@@ -854,11 +760,15 @@ static bool prv_is_plugged(BatteryChargeState c) {
   return c.is_charging || c.is_plugged;
 }
 
-// Traffic-light coding. The darker shades keep the white percentage readable.
+static bool __attribute__((unused)) prv_charging(void) {
+  return prv_is_plugged(battery_state_service_peek());
+}
+
+// Traffic-light coding. The darker shades keep white text on them readable.
 // The steps sit low because the watch runs for weeks: half a charge is days of
 // wear away from the charger, and a colour that warns half the time is one the
 // eye stops reading.
-static GColor prv_batt_color(int pct) {
+static GColor __attribute__((unused)) prv_batt_color(int pct) {
   if (pct <= 10) {
     return GColorDarkCandyAppleRed;
   }
@@ -868,335 +778,13 @@ static GColor prv_batt_color(int pct) {
   return GColorIslamicGreen;
 }
 
-/**
- * Draws the overlay pill on its own layer, which is what lets it slide in and
- * out. On the date page the weekday sits above, day and month below, both in
- * the watch's language. On the battery page the shell keeps its size, width
- * included so it does not jump between pages, and the inside becomes a gauge.
- */
-static void prv_pill_draw(Layer *layer, GContext *ctx) {
-  graphics_context_set_antialiased(ctx, true);
-  char wday[24], date[16];
-  strftime(wday, sizeof(wday), "%A", &s_now);
-  strftime(date, sizeof(date), "%d %b", &s_now);
-  prv_upcase(wday);
-  prv_upcase(date);
-
-  GRect probe = GRect(0, 0, s_w, 60);
-  GSize small_sz = graphics_text_layout_get_content_size(
-      wday, s_pill_small_font, probe, GTextOverflowModeFill, GTextAlignmentCenter);
-  GSize big_sz = graphics_text_layout_get_content_size(
-      date, s_pill_big_font, probe, GTextOverflowModeFill, GTextAlignmentCenter);
-
-  GPoint c = GPoint(s_w / 2, s_h / 2);
-  int16_t half_w = (small_sz.w > big_sz.w ? small_sz.w : big_sz.w) / 2
-                   + (int16_t)(C_PILL_PAD * s_scale);
-  if (half_w > s_w / 2 - 2) {
-    half_w = s_w / 2 - 2;  // very long localized weekdays: cap at the screen
-  }
-  int16_t half_h = (int16_t)(C_PILL_HALF_H * s_scale);
-  uint16_t radius = (uint16_t)(C_PILL_R * s_scale);
-  uint16_t border = (uint16_t)(C_PILL_BORDER * s_scale + 0.5f);
-
-  graphics_context_set_fill_color(ctx, s_accent);
-  graphics_fill_rect(ctx, GRect(c.x - half_w, c.y - half_h, half_w * 2, half_h * 2),
-                     radius, GCornersAll);
-  GRect inner = GRect(c.x - half_w + border, c.y - half_h + border,
-                      (half_w - border) * 2, (half_h - border) * 2);
-  uint16_t inner_r = radius > border ? radius - border : 2;
-  graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, inner, inner_r, GCornersAll);
-
-  // Battery level, filling from the left inside a dark gap so that a low level
-  // never merges into the border. Also drawn while animating back out.
-  BatteryChargeState batt = battery_state_service_peek();
-  if (s_fill > 0.0f) {
-    int16_t gap = (int16_t)(C_PILL_GAP * s_scale + 0.5f);
-    GRect track = GRect(inner.origin.x + gap, inner.origin.y + gap,
-                        inner.size.w - 2 * gap, inner.size.h - 2 * gap);
-    uint16_t track_r = inner_r > (uint16_t)gap ? inner_r - gap : 2;
-    int16_t fill_w = (int16_t)(track.size.w * (batt.charge_percent / 100.0f) * s_fill + 0.5f);
-    if (fill_w > 0) {
-      uint16_t r = track_r;
-      if (fill_w < (int16_t)(2 * r)) {
-        r = fill_w / 2;  // narrow slivers: shrink the radius instead of clipping
-      }
-      graphics_context_set_fill_color(ctx, prv_batt_color(batt.charge_percent));
-      graphics_fill_rect(ctx, GRect(track.origin.x, track.origin.y, fill_w, track.size.h),
-                         r, fill_w >= track.size.w ? GCornersAll : GCornersLeft);
-    }
-  }
-
-  graphics_context_set_text_color(ctx, GColorWhite);
-  if (s_pill_page_batt) {
-    char pct[8];
-    snprintf(pct, sizeof(pct), "%d%%", batt.charge_percent);
-    // Bolt and percentage are centered as one group, so they cannot collide.
-    int16_t shift = 0, bolt_x = 0;
-    bool charging = prv_is_plugged(batt);
-    if (charging) {
-      GSize sz = graphics_text_layout_get_content_size(
-          pct, s_pill_big_font, probe, GTextOverflowModeFill, GTextAlignmentCenter);
-      int16_t group = (int16_t)((C_BOLT_W + C_BOLT_GAP) * s_scale);
-      shift = group / 2;
-      bolt_x = c.x - sz.w / 2 - shift;
-    }
-    prv_draw_text_centered(ctx, pct, s_pill_big_font, GPoint(c.x + shift, c.y),
-                           PILL_BIG_DY);
-    if (charging) {
-      graphics_context_set_fill_color(ctx, GColorWhite);
-      gpath_move_to(s_bolt_path, GPoint(bolt_x, c.y));
-      gpath_draw_filled(ctx, s_bolt_path);
-    }
-  } else {
-    // Centred on the ink these two names actually put on screen, so the room
-    // an accent needs comes out of the margins the line without one does not.
-    // Reserving it for the whole language instead is what would leave MONTAG
-    // sitting 5 px too low all year for the sake of MÄR, or TERÇA for SÁBADO.
-    // The layout moves up to 3 px on the days and in the months that carry a
-    // mark, which nothing on screen is there to be compared against.
-    //
-    // Over the weekday the accent needs room of its own, since there is only
-    // the border above it. What hangs into the gap between the lines does not:
-    // a mark over one letter or a tail under one is a small thing, so it is
-    // enough to widen the gap until the clearance below it is back.
-    int16_t reach = prv_is_tall(wday) ? PILL_ACCENT : 0;
-    int16_t into = (prv_is_deep(wday) ? PILL_TAIL : 0)
-                   + (prv_is_tall(date) ? PILL_ACCENT : 0);
-    int16_t gap = into + PILL_MARK_CLEAR;
-    if (gap < PILL_LINE_GAP) {
-      gap = PILL_LINE_GAP;  // nothing hangs in, so the gap is the plain one
-    }
-    int16_t block = reach + PILL_SMALL_CAP + gap + PILL_BIG_CAP;
-    if (block > inner.size.h) {
-      gap -= block - inner.size.h;  // no locale reaches this; the border still holds
-      block = inner.size.h;
-    }
-    int16_t cap_top = inner.origin.y + (inner.size.h - block) / 2 + reach;
-    prv_draw_text_centered(ctx, wday, s_pill_small_font,
-                           GPoint(c.x, cap_top + PILL_SMALL_CAP / 2),
-                           PILL_SMALL_DY);
-    prv_draw_text_centered(ctx, date, s_pill_big_font,
-                           GPoint(c.x, cap_top + PILL_SMALL_CAP + gap
-                                       + PILL_BIG_CAP / 2),
-                           PILL_BIG_DY);
-  }
-}
-
 // ==========================================================================
-// Pill animation and state
+// Services: battery, tick
 // ==========================================================================
 
-static void prv_pill_anim_stopped(Animation *anim, bool finished, void *context) {
-  if (!finished) {
-    return;  // interrupted by a new slide, its handler takes over
-  }
-  if (s_pill_state == PILL_IN) {
-    s_pill_state = PILL_SHOWN;
-  } else if (s_pill_state == PILL_OUT) {
-    s_pill_state = PILL_HIDDEN;
-    layer_set_hidden(s_pill_layer, true);
-    layer_mark_dirty(s_dial_layer);
-  }
-}
-
-// Layer frame that parks the pill just above the top edge, out of sight.
-static GRect prv_pill_off_frame(void) {
-  int16_t clear = (int16_t)((C_PILL_HALF_H + C_PILL_CLEAR) * s_scale);
-  return GRect(0, -(s_h / 2 + clear), s_w, s_h);
-}
-
-// Slides the pill on-screen or back above the top edge.
-static void prv_pill_slide(bool in) {
-  GRect on = GRect(0, 0, s_w, s_h);
-  GRect off = prv_pill_off_frame();
-  PropertyAnimation *pa =
-      property_animation_create_layer_frame(s_pill_layer, NULL, in ? &on : &off);
-  Animation *anim = property_animation_get_animation(pa);
-  animation_set_duration(anim, PILL_SLIDE_MS);
-  animation_set_curve(anim, in ? AnimationCurveEaseOut : AnimationCurveEaseIn);
-  animation_set_handlers(anim, (AnimationHandlers) {
-    .stopped = prv_pill_anim_stopped,
-  }, NULL);
-  animation_schedule(anim);
-}
-
-static void prv_fill_update(Animation *anim, const AnimationProgress progress) {
-  float p = (float)progress / ANIMATION_NORMALIZED_MAX;
-  p = p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
-  s_fill = s_fill_from + (s_fill_to - s_fill_from) * p;
-  layer_mark_dirty(s_pill_layer);
-}
-
-static void prv_fill_stopped(Animation *anim, bool finished, void *context) {
-  s_fill_anim = NULL;  // Pebble auto-destroys the animation here
-}
-
-// Switches between the date and the battery page. The level animates from
-// wherever it stands, so repeated shakes do not make it jump.
-static void prv_pill_flip(void) {
-  if (s_fill_anim) {
-    animation_unschedule(s_fill_anim);
-    s_fill_anim = NULL;
-  }
-  s_pill_page_batt = !s_pill_page_batt;
-  s_fill_from = s_fill;
-  s_fill_to = s_pill_page_batt ? 1.0f : 0.0f;
-
-  static const AnimationImplementation impl = { .update = prv_fill_update };
-  s_fill_anim = animation_create();
-  animation_set_implementation(s_fill_anim, &impl);
-  animation_set_duration(s_fill_anim, PILL_FILL_MS);
-  animation_set_curve(s_fill_anim, AnimationCurveEaseInOut);
-  animation_set_handlers(s_fill_anim, (AnimationHandlers) {
-    .stopped = prv_fill_stopped,
-  }, NULL);
-  animation_schedule(s_fill_anim);
-  layer_mark_dirty(s_pill_layer);  // the text changes at once, not with the fill
-}
-
-static bool prv_charging(void) {
-  return prv_is_plugged(battery_state_service_peek());
-}
-
-// True while the gauge rests: on the charger, enabled, not dismissed.
-static bool prv_gauge_resting(void) {
-  return s_pill_battery && !s_charge_dismissed && prv_charging();
-}
-
-static void prv_pill_cancel_timer(void) {
-  if (s_pill_timer) {
-    app_timer_cancel(s_pill_timer);
-    s_pill_timer = NULL;
-  }
-}
-
-static void prv_pill_close(void) {
-  prv_pill_cancel_timer();
-  if (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN) {
-    s_pill_state = PILL_OUT;
-    prv_pill_slide(false);
-  }
-}
-
-static void prv_pill_timeout(void *data) {
-  s_pill_timer = NULL;
-  // A resting gauge stays up: the timeout returns it to the battery page rather
-  // than closing the pill.
-  if (prv_gauge_resting() && (s_pill_state == PILL_IN || s_pill_state == PILL_SHOWN)) {
-    if (!s_pill_page_batt) {
-      prv_pill_flip();
-    }
-    return;
-  }
-  prv_pill_close();
-}
-
-// Slides the pill in on the date page. Returns false if it is already up, which
-// is what lets the caller tell an opening shake from a second one.
-static bool prv_pill_open(void) {
-  if (s_pill_state != PILL_HIDDEN && s_pill_state != PILL_OUT) {
-    return false;
-  }
-  animation_unschedule_all();
-  if (s_pill_state == PILL_HIDDEN) {
-    // Park the layer above the screen so that the slide starts off-screen
-    layer_set_frame(s_pill_layer, prv_pill_off_frame());
-    layer_set_hidden(s_pill_layer, false);
-    layer_mark_dirty(s_dial_layer);  // drop the minute circle at once
-  }
-  s_pill_page_batt = false;  // the pill always opens on the date page
-  s_fill = 0.0f;             // s_fill_anim was cleared by the unschedule above
-  s_pill_state = PILL_IN;
-  prv_pill_slide(true);
-  return true;
-}
-
-static void prv_pill_arm_timer(void) {
-  if (s_pill_timer) {
-    app_timer_reschedule(s_pill_timer, PILL_TIMEOUT_MS);
-  } else {
-    s_pill_timer = app_timer_register(PILL_TIMEOUT_MS, prv_pill_timeout, NULL);
-  }
-}
-
-// ==========================================================================
-// Services: shake, battery, tick
-// ==========================================================================
-
-static void prv_tap_handler(AccelAxisType axis, int32_t direction) {
-  if (!s_shake_pill) {
-    return;
-  }
-  // Tell sustained motion from a glance: on motion the pill goes down and
-  // stays down until the wrist settles. A resting gauge is exempt.
-  time_t now = time(NULL);
-  time_t gap = now - s_last_tap;
-  s_last_tap = now;
-  if (s_shake_muted) {
-    if (gap < SHAKE_RELEASE_S) {
-      return;
-    }
-    s_shake_muted = false;
-    s_tap_run = 1;
-  } else {
-    s_tap_run = (gap <= SHAKE_BURST_S) ? s_tap_run + 1 : 1;
-    if (s_tap_run >= SHAKE_BURST_N && !prv_gauge_resting()) {
-      s_shake_muted = true;
-      prv_pill_close();
-      return;
-    }
-  }
-
-  if (prv_pill_open()) {
-    prv_pill_arm_timer();
-    return;
-  }
-  // The pill is already up. Watchfaces receive no button events, so the shake
-  // is also the back button: with the gauge resting it walks gauge -> date ->
-  // dial, and the dial stays clear until the cable changes.
-  if (prv_gauge_resting() && !s_pill_page_batt) {
-    s_charge_dismissed = true;
-    prv_pill_close();
-    return;
-  }
-  if (s_pill_battery) {
-    prv_pill_flip();
-  }
-  prv_pill_arm_timer();
-}
-
-// Brings the pill up on the battery page. With `keep` it stays up without a
-// timer, for as long as the watch is charging.
-static void prv_pill_show_battery(bool keep) {
-  prv_pill_open();
-  if (!s_pill_page_batt) {
-    prv_pill_flip();
-  }
-  if (keep) {
-    prv_pill_cancel_timer();
-  } else {
-    prv_pill_arm_timer();
-  }
-  layer_mark_dirty(s_pill_layer);  // the bolt appears or goes with the cable
-}
-
-// The service fires on every level change too, so only a change of plug state
-// brings the gauge up.
+// Fires on level and plug changes alike; the dial redraws to follow either.
 static void prv_battery_handler(BatteryChargeState charge) {
-  bool plugged = prv_is_plugged(charge);
-  if (plugged == s_was_plugged) {
-    // Level-only update: redraw a visible gauge so it tracks the level.
-    if (s_pill_page_batt && s_pill_state != PILL_HIDDEN) {
-      layer_mark_dirty(s_pill_layer);
-    }
-    return;
-  }
-  s_was_plugged = plugged;
-  s_charge_dismissed = false;  // a change of cable starts a new session
-  if (s_pill_battery) {
-    prv_pill_show_battery(plugged);
-  }
+  layer_mark_dirty(s_dial_layer);
 }
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
@@ -1230,21 +818,6 @@ static void prv_build_hand_path(void) {
   s_bar_path = gpath_create(&bar_info);
 }
 
-// Charging bolt around its own center, so gpath_move_to() places it directly.
-static void prv_build_bolt_path(void) {
-  float w = C_BOLT_W / 2 * s_scale, h = C_BOLT_H / 2 * s_scale;
-  s_bolt_points[0] = GPoint((int16_t)w, (int16_t)-h);
-  s_bolt_points[1] = GPoint((int16_t)-w, (int16_t)(h * 0.15f));
-  s_bolt_points[2] = GPoint((int16_t)(w * 0.1f), (int16_t)(h * 0.15f));
-  s_bolt_points[3] = GPoint((int16_t)-w, (int16_t)h);
-  s_bolt_points[4] = GPoint((int16_t)w, (int16_t)(-h * 0.15f));
-  s_bolt_points[5] = GPoint((int16_t)(-w * 0.1f), (int16_t)(-h * 0.15f));
-
-  static GPathInfo bolt_info = {6, NULL};
-  bolt_info.points = s_bolt_points;
-  s_bolt_path = gpath_create(&bolt_info);
-}
-
 // A tuple carries however many bytes the sender packed into it, so its length
 // decides which member to read; value->int32 on a narrower one reads past it.
 static int32_t prv_tuple_int(const Tuple *t) {
@@ -1275,12 +848,6 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_bool(PERSIST_KEY_SHOW_MINUTE, s_show_minute);
   }
 
-  t = dict_find(iter, MESSAGE_KEY_PILL_BATTERY);
-  if (t) {
-    s_pill_battery = prv_tuple_int(t) != 0;
-    persist_write_bool(PERSIST_KEY_PILL_BATTERY, s_pill_battery);
-  }
-
   t = dict_find(iter, MESSAGE_KEY_MINUTE_COLON);
   if (t) {
     bool colon = prv_tuple_int(t) != 0;
@@ -1289,12 +856,6 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
       prv_apply_minute_cut();  // a different cut means different images
     }
     persist_write_bool(PERSIST_KEY_MINUTE_COLON, s_minute_colon);
-  }
-
-  t = dict_find(iter, MESSAGE_KEY_SHAKE_PILL);
-  if (t) {
-    s_shake_pill = prv_tuple_int(t) != 0;
-    persist_write_bool(PERSIST_KEY_SHAKE_PILL, s_shake_pill);
   }
 
   t = dict_find(iter, MESSAGE_KEY_HOUR_SIZE);
@@ -1337,38 +898,19 @@ static void prv_window_load(Window *window) {
   window_set_background_color(window, GColorBlack);
   prv_apply_hour_cut();
   prv_apply_minute_cut();
-  s_pill_small_font = fonts_load_custom_font(resource_get_handle(PILL_SMALL_FONT_RES));
-  s_pill_big_font = fonts_load_custom_font(resource_get_handle(PILL_BIG_FONT_RES));
   prv_build_hand_path();
-  prv_build_bolt_path();
   prv_update_time();
   prv_set_rotc();
 
   s_dial_layer = layer_create(bounds);
   layer_set_update_proc(s_dial_layer, prv_dial_draw);
   layer_add_child(root, s_dial_layer);
-
-  s_pill_layer = layer_create(bounds);
-  layer_set_update_proc(s_pill_layer, prv_pill_draw);
-  layer_set_hidden(s_pill_layer, true);
-  layer_add_child(root, s_pill_layer);
-
-  // The firmware's charging screen rebuilds the watchface on return, so the
-  // gauge is brought back if the cable is still in.
-  if (s_pill_battery && prv_charging()) {
-    prv_pill_show_battery(true);
-  }
 }
 
 static void prv_window_unload(Window *window) {
-  animation_unschedule_all();
-  layer_destroy(s_pill_layer);
   layer_destroy(s_dial_layer);
-  fonts_unload_custom_font(s_pill_small_font);
-  fonts_unload_custom_font(s_pill_big_font);
   gpath_destroy(s_hand_path);
   gpath_destroy(s_bar_path);
-  gpath_destroy(s_bolt_path);
   for (unsigned d = 0; d < 10; d++) {
     gbitmap_destroy(s_digit_bmp[d]);
   }
@@ -1395,8 +937,6 @@ static void prv_init(void) {
   }
   s_show_minute = persist_exists(PERSIST_KEY_SHOW_MINUTE)
       ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
-  s_pill_battery = persist_exists(PERSIST_KEY_PILL_BATTERY)
-      ? persist_read_bool(PERSIST_KEY_PILL_BATTERY) : true;
   if (persist_exists(PERSIST_KEY_SCALE_STYLE)) {
     s_scale_style = prv_clamp(persist_read_int(PERSIST_KEY_SCALE_STYLE),
                               SCALE_QUARTERS, SCALE_QUARTERS);
@@ -1409,8 +949,6 @@ static void prv_init(void) {
   } else {
     s_scale_style = SCALE_QUARTERS;
   }
-  s_shake_pill = persist_exists(PERSIST_KEY_SHAKE_PILL)
-      ? persist_read_bool(PERSIST_KEY_SHAKE_PILL) : true;
   s_minute_colon = persist_exists(PERSIST_KEY_MINUTE_COLON)
       ? persist_read_bool(PERSIST_KEY_MINUTE_COLON) : false;
   if (persist_exists(PERSIST_KEY_HOUR_SIZE_4)) {
@@ -1436,14 +974,11 @@ static void prv_init(void) {
   });
   window_stack_push(s_window, true);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
-  accel_tap_service_subscribe(prv_tap_handler);
-  s_was_plugged = prv_charging();
   battery_state_service_subscribe(prv_battery_handler);
 }
 
 static void prv_deinit(void) {
   battery_state_service_unsubscribe();
-  accel_tap_service_unsubscribe();
   tick_timer_service_unsubscribe();
   window_destroy(s_window);
 }
