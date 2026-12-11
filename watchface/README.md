@@ -51,7 +51,7 @@ engine:
 
 ### Date Type
 
-**Montserrat SemiBold** (1-bit font) is bundled for the date, because it
+**Montserrat SemiBold** (1-bit font, 18 px) sets the complication band, because it
 carries letters in every language the watch speaks. Jost hangs its 'J' below the
 baseline, which would drop French (`JEUDI`) and `JAN` / `JUN` / `JUL` below the
 line. Montserrat sets the J on the baseline.
@@ -159,8 +159,20 @@ legacy migrations for anyone modifying the code.
   inside the scale circle. Since the needle is twice the width of a fine mark and
   `graphics_draw_line` frays over 1px, a shorter pullback would swallow the mark
   instead of pointing at it. Migrates from `PERSIST_KEY_HAND_FULL`.
-* **Minute Circle:** Toggleable (default on). Suppressed automatically at larger
-  hour sizes.
+* **Minutes:** In a circle (default), outside the scale, or off. The circle is
+  suppressed automatically at larger hour sizes. Outside the scale the digits
+  stand upright on the hand's line, `C_OUT_GAP` beyond the outer end of the
+  marks; the distance is measured along the hand, so it holds at every angle.
+  Where the screen edge or the band leaves no room they are pulled back inside
+  and knock out the marks beneath them. Migrates from the `SHOW_MINUTE`
+  boolean (`PERSIST_KEY_SHOW_MINUTE`).
+* **Complication band:** Date (`THU 10` default, `10 DEC`, `10.12`, `10/12`,
+  `12/10`, off) and battery (icon default, percentage, off). The band is drawn
+  on its own layer over the dial and hidden when both are off. The numeric
+  dates keep leading zeros so they hold one width all month; next to a name the
+  day goes without. Names come from `strftime`, so they follow the watch
+  language. *Known gap:* between about 4 and 8 o'clock the scale runs under
+  the band.
 * **Colon before Minute:** Generates two different cuts for the minute. The colon
   is index 10. The bare cut is 30 ppem (21px tall), the colon cut is 25 ppem
   (18px tall). The circle sets this ceiling, not the hour.

@@ -59,10 +59,15 @@ module.exports = [
         ]
       },
       {
-        "type": "toggle",
-        "messageKey": "SHOW_MINUTE",
-        "label": "Minute circle",
-        "defaultValue": true
+        "type": "select",
+        "messageKey": "MINUTE_STYLE",
+        "label": "Minutes",
+        "defaultValue": 1,
+        "options": [
+          { "label": "In a circle", "value": 1 },
+          { "label": "Outside the scale", "value": 2 },
+          { "label": "Off", "value": 0 }
+        ]
       },
       {
         "type": "toggle",
@@ -75,6 +80,40 @@ module.exports = [
         "messageKey": "ACCENT_COLOR",
         "label": "Color",
         "defaultValue": "FF0000"
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Complications"
+      },
+      {
+        "type": "select",
+        "messageKey": "DATE_FORMAT",
+        "label": "Date",
+        "defaultValue": 4,
+        "options": [
+          { "label": "THU 10", "value": 4 },
+          { "label": "10 DEC", "value": 5 },
+          { "label": "10.12", "value": 1 },
+          { "label": "10/12", "value": 2 },
+          { "label": "12/10", "value": 3 },
+          { "label": "Off", "value": 0 }
+        ]
+      },
+      {
+        "type": "select",
+        "messageKey": "BATTERY",
+        "label": "Battery",
+        "defaultValue": 1,
+        "options": [
+          { "label": "Icon", "value": 1 },
+          { "label": "Percentage", "value": 2 },
+          { "label": "Off", "value": 0 }
+        ]
       }
     ]
   },

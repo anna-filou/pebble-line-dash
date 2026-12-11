@@ -7,8 +7,11 @@
  * are in reference units against a REF_H-tall screen and scaled at runtime, so
  * one set of numbers serves both displays.
  *
- * Sections: design constants, settings and state, geometry, type, dial, date
- * and battery, services, and setup at the end.
+ * Optional fixed complications, the date and the battery, sit in a band along
+ * the bottom edge, drawn over the dial.
+ *
+ * Sections: design constants, settings and state, geometry, type, dial,
+ * complication band, services, and setup at the end.
  *
  * @author Patrick Heeren (pagnotta)
  * @license MIT
@@ -57,6 +60,23 @@
 // cleanly. A dot stays small while keeping the full stroke weight.
 #define C_DOT5_W 3.0f          // 5-minute dot, tenths scale only
 
+// --- Minute outside the scale ---
+#define C_OUT_GAP 4.0f   // outer end of the marks to the nearest ink of the minute
+#define OUT_KNOCK 3      // black margin knocked out around the digits, px
+#define OUT_EDGE 3       // closest the ink may come to the screen edge or band, px
+
+// --- Complication band ---
+// In pixels: the band holds one line of the 18 px face on either display.
+// The round display narrows quickly towards the bottom, so its band is taller
+// and the line sits in its upper part, where the chord is still wide enough.
+#define BAND_H PBL_IF_ROUND_ELSE(42, 30)
+#define BAND_LINE_Y PBL_IF_ROUND_ELSE(15, 15)  // band top to the middle of the line
+#define BAND_TEXT_DY 12   // drawing box top to the cap middle of the 18 px face
+#define BAND_SIDE 8       // side margin on the rectangular display
+#define BAND_GAP 14       // date to battery on the round display, centred together
+#define BATT_W 24         // battery glyph body
+#define BATT_H 12
+
 // Element radii relative to C_RADIUS. Each offset fixes that element's place
 // on screen, which leaves C_RADIUS alone in control of the curvature: a smaller
 // radius curves the scale more sharply and brings more hours into view.
@@ -73,7 +93,7 @@
 
 #define PERSIST_KEY_HAND_FULL 1
 #define PERSIST_KEY_ACCENT 2
-#define PERSIST_KEY_SHOW_MINUTE 3
+#define PERSIST_KEY_SHOW_MINUTE 3  // no longer written; read to migrate to MINUTE_STYLE
 #define PERSIST_KEY_PILL_BATTERY 4  // retired with the date pill; do not reuse
 #define PERSIST_KEY_FINE_TICKS 5   // no longer written; read to migrate to SCALE_STYLE
 #define PERSIST_KEY_SHAKE_PILL 6    // retired with the date pill; do not reuse
@@ -82,9 +102,13 @@
 #define PERSIST_KEY_HOUR_SIZE 10  // no longer written; read to migrate to HOUR_SIZE_4
 #define PERSIST_KEY_HOUR_SIZE_4 12
 #define PERSIST_KEY_SCALE_STYLE 11
+#define PERSIST_KEY_DATE_FORMAT 13
+#define PERSIST_KEY_BATTERY 14
+#define PERSIST_KEY_MINUTE_STYLE 15  // replaces SHOW_MINUTE, which it migrates from
 
 static Window *s_window;
-static Layer *s_dial_layer;
+static Layer *s_dial_layer, *s_band_layer;
+static GFont s_band_font;
 
 // Hand shapes. 0 and 1 are what PERSIST_KEY_HAND_FULL held as a boolean, so
 // that key migrates by being read as this enum.
@@ -103,7 +127,30 @@ typedef enum {
   HOUR_LARGER = 2,  // 42 px, no minute circle
   HOUR_HUGE = 3,    // 56 px, no minute circle
 } HourSize;
-static bool s_show_minute;   // draw the minute circle at all
+// Where the minute goes. 1 and 0 are what PERSIST_KEY_SHOW_MINUTE held as a
+// boolean, so that key migrates by being read as this enum.
+typedef enum {
+  MINUTE_OFF = 0,
+  MINUTE_CIRCLE = 1,   // in the ring riding on the hand
+  MINUTE_OUTSIDE = 2,  // upright, on the hand's line beyond the marks
+} MinuteStyle;
+static uint8_t s_minute_style;
+// Date in the band. Numbered as the settings page sends them.
+typedef enum {
+  DATE_OFF = 0,
+  DATE_DOT = 1,       // 10.12
+  DATE_SLASH = 2,     // 10/12
+  DATE_US = 3,        // 12/10
+  DATE_WDAY = 4,      // THU 10
+  DATE_MONTH = 5,     // 10 DEC
+} DateFormat;
+static uint8_t s_date_format;
+typedef enum {
+  BATT_OFF = 0,
+  BATT_ICON = 1,      // outline with a level in traffic-light colours
+  BATT_PERCENT = 2,   // 70%
+} BatteryStyle;
+static uint8_t s_battery;
 static bool s_minute_colon; // prefix the minute with a colon, smaller type
 static uint8_t s_hour_size; // HourSize: which hour cut is in use
 // Three complete scales rather than two switches to combine. 0 and 1 match the
@@ -503,9 +550,27 @@ static void prv_blit_run(GContext *ctx, const Cut *cut, GBitmap *const *bmp,
 // ==========================================================================
 
 // The two upper hour sizes occupy the space the circle needs, so they suppress
-// it. s_show_minute is left alone, so the circle returns with a smaller size.
+// it. The setting is left alone, so the circle returns with a smaller size.
+// The minute outside the scale is clear of the hour numbers at every size.
 static bool prv_minute_visible(void) {
-  return s_show_minute && s_hour_size < HOUR_LARGER;
+  return s_minute_style == MINUTE_OUTSIDE
+      || (s_minute_style == MINUTE_CIRCLE && s_hour_size < HOUR_LARGER);
+}
+
+static bool prv_band_visible(void) {
+  return s_date_format != DATE_OFF || s_battery != BATT_OFF;
+}
+
+// Glyph indices of the minute, with the colon in front if it is set. The colon
+// is index 10 of its cut. Returns the number of glyphs.
+static unsigned prv_minute_run(uint8_t ix[3]) {
+  unsigned n = 0;
+  if (s_minute_colon) {
+    ix[n++] = 10;
+  }
+  ix[n++] = s_now.tm_min / 10;
+  ix[n++] = s_now.tm_min % 10;
+  return n;
 }
 
 // Where the needle ends. The short tip stops C_HAND_TIP_BACK inside the scale
@@ -686,15 +751,45 @@ static void prv_draw_minute_circle(GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_circle(ctx, mc, r_in);
 
-  // The colon is index 10 of its cut, so the run is built from glyph indices.
   uint8_t ix[3];
-  unsigned n = 0;
-  if (s_minute_colon) {
-    ix[n++] = 10;
-  }
-  ix[n++] = s_now.tm_min / 10;
-  ix[n++] = s_now.tm_min % 10;
+  unsigned n = prv_minute_run(ix);
   prv_blit_run(ctx, s_mcut, s_min_bmp, ix, n, mc, MIN_OPTICAL_LIFT);
+}
+
+/**
+ * Draws the minute upright on the hand's line, just beyond the outer end of the
+ * marks. The distance is taken along the hand, so the reach of the digits in
+ * that direction depends on the angle: half their width at three o'clock, half
+ * their height at twelve.
+ *
+ * Where the screen edge or the band leaves no room the run is pulled back
+ * inside, over the marks, and knocks them out underneath. That happens on the
+ * narrow sides of the rectangular display; the round one has room all round.
+ * No optical lift: there is no closed shape around the digits here.
+ */
+static void prv_draw_minute_outside(GContext *ctx) {
+  uint8_t ix[3];
+  unsigned n = prv_minute_run(ix);
+  int16_t ink_l, ink_r;
+  prv_run_ink(s_mcut, ix, n, &ink_l, &ink_r);
+  int16_t w = ink_r - ink_l, h = s_mcut->cap;
+  int32_t ta = DEG_TO_TRIGANGLE(s_angle);
+  float ux = (float)sin_lookup(ta) / TRIG_MAX_RATIO;
+  float uy = (float)cos_lookup(ta) / TRIG_MAX_RATIO;
+  float reach = (ux < 0 ? -ux : ux) * w / 2 + (uy < 0 ? -uy : uy) * h / 2;
+  GPoint p = prv_rot(0, -(C_MARK_MID + C_OUT_GAP + reach / s_scale), s_angle);
+
+  int16_t bottom = prv_band_visible() ? s_h - BAND_H : s_h;
+  int16_t lo_x = w / 2 + OUT_EDGE, hi_x = s_w - (w - w / 2) - OUT_EDGE;
+  int16_t lo_y = h / 2 + OUT_EDGE, hi_y = bottom - (h - h / 2) - OUT_EDGE;
+  p.x = p.x < lo_x ? lo_x : (p.x > hi_x ? hi_x : p.x);
+  p.y = p.y < lo_y ? lo_y : (p.y > hi_y ? hi_y : p.y);
+
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(p.x - w / 2 - OUT_KNOCK, p.y - h / 2 - OUT_KNOCK,
+                                w + 2 * OUT_KNOCK, h + 2 * OUT_KNOCK),
+                     OUT_KNOCK, GCornersAll);
+  prv_blit_run(ctx, s_mcut, s_min_bmp, ix, n, p, 0);
 }
 
 static void prv_dial_draw(Layer *layer, GContext *ctx) {
@@ -721,16 +816,17 @@ static void prv_dial_draw(Layer *layer, GContext *ctx) {
   }
 
   if (prv_minute_visible()) {
-    prv_draw_minute_circle(ctx);
+    if (s_minute_style == MINUTE_OUTSIDE) {
+      prv_draw_minute_outside(ctx);
+    } else {
+      prv_draw_minute_circle(ctx);
+    }
   }
 }
 
 // ==========================================================================
-// Date and battery
+// Complication band
 // ==========================================================================
-//
-// Data for the complications. Nothing here draws yet; the dial will place
-// these once the complication layout exists.
 
 // Uppercases in place, including the UTF-8 Latin-1 supplement (ä→Ä), which
 // localized strftime output contains and toupper() alone would leave.
@@ -745,30 +841,33 @@ static void prv_upcase(char *s) {
   }
 }
 
-// Weekday and "day month" in the watch's language, uppercased, from the same
-// time reading as the dial.
-static void __attribute__((unused)) prv_date_strings(char *wday, size_t wday_n,
-                                                     char *date, size_t date_n) {
-  strftime(wday, wday_n, "%A", &s_now);
-  strftime(date, date_n, "%d %b", &s_now);
-  prv_upcase(wday);
-  prv_upcase(date);
+// The date as the setting asks for it, from the same time reading as the dial.
+// The numeric forms keep their leading zeros so they hold one width all month;
+// next to a name the day goes without, as it would be written by hand. Names
+// come from strftime, so they follow the watch's language.
+static void prv_format_date(char *buf, size_t n) {
+  int d = s_now.tm_mday, m = s_now.tm_mon + 1;
+  char name[16];
+  switch (s_date_format) {
+    case DATE_DOT:   snprintf(buf, n, "%02d.%02d", d, m); break;
+    case DATE_SLASH: snprintf(buf, n, "%02d/%02d", d, m); break;
+    case DATE_US:    snprintf(buf, n, "%02d/%02d", m, d); break;
+    case DATE_MONTH:
+      strftime(name, sizeof(name), "%b", &s_now);
+      snprintf(buf, n, "%d %s", d, name);
+      break;
+    default:
+      strftime(name, sizeof(name), "%a", &s_now);
+      snprintf(buf, n, "%s %d", name, d);
+      break;
+  }
+  prv_upcase(buf);
 }
 
-// Both flags are needed: is_charging drops to false once the watch is full.
-static bool prv_is_plugged(BatteryChargeState c) {
-  return c.is_charging || c.is_plugged;
-}
-
-static bool __attribute__((unused)) prv_charging(void) {
-  return prv_is_plugged(battery_state_service_peek());
-}
-
-// Traffic-light coding. The darker shades keep white text on them readable.
-// The steps sit low because the watch runs for weeks: half a charge is days of
-// wear away from the charger, and a colour that warns half the time is one the
-// eye stops reading.
-static GColor __attribute__((unused)) prv_batt_color(int pct) {
+// Traffic-light coding. The steps sit low because the watch runs for weeks:
+// half a charge is days of wear away from the charger, and a colour that warns
+// half the time is one the eye stops reading.
+static GColor prv_batt_color(int pct) {
   if (pct <= 10) {
     return GColorDarkCandyAppleRed;
   }
@@ -778,13 +877,97 @@ static GColor __attribute__((unused)) prv_batt_color(int pct) {
   return GColorIslamicGreen;
 }
 
+static GSize prv_band_text_size(const char *str) {
+  return graphics_text_layout_get_content_size(str, s_band_font, GRect(0, 0, s_w, 40),
+                                               GTextOverflowModeFill, GTextAlignmentLeft);
+}
+
+// Text with its cap middle on `cy`, starting at `x`.
+static void prv_band_text(GContext *ctx, const char *str, int16_t x, int16_t cy, int16_t w) {
+  graphics_draw_text(ctx, str, s_band_font, GRect(x, cy - BAND_TEXT_DY, w + 4, 40),
+                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+}
+
+// Battery glyph: outline, nub, and the level inside in traffic-light colours.
+static void prv_draw_batt_icon(GContext *ctx, int16_t x, int16_t cy, int pct) {
+  graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_stroke_width(ctx, 1);
+  graphics_draw_round_rect(ctx, GRect(x, cy - BATT_H / 2, BATT_W, BATT_H), 2);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, GRect(x + BATT_W, cy - 3, 2, 6), 0, GCornerNone);
+  int16_t lw = (BATT_W - 4) * pct / 100;
+  if (lw > 0) {
+    graphics_context_set_fill_color(ctx, prv_batt_color(pct));
+    graphics_fill_rect(ctx, GRect(x + 2, cy - BATT_H / 2 + 2, lw, BATT_H - 4),
+                       0, GCornerNone);
+  }
+}
+
+/**
+ * The band along the bottom edge: black, under a hairline, over whatever of the
+ * dial reaches down there. Date on the left and battery on the right on the
+ * rectangular display; on the round one they are centred together, since the
+ * corners they would stand in are not there.
+ */
+static void prv_band_draw(Layer *layer, GContext *ctx) {
+  graphics_context_set_antialiased(ctx, true);
+  int16_t top = s_h - BAND_H;
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(0, top, s_w, BAND_H), 0, GCornerNone);
+  graphics_context_set_stroke_color(ctx, GColorDarkGray);
+  graphics_context_set_stroke_width(ctx, 1);
+  graphics_draw_line(ctx, GPoint(0, top), GPoint(s_w, top));
+
+  char date[24] = "";
+  if (s_date_format != DATE_OFF) {
+    prv_format_date(date, sizeof(date));
+  }
+  int pct = battery_state_service_peek().charge_percent;
+  char pct_s[8] = "";
+  if (s_battery == BATT_PERCENT) {
+    snprintf(pct_s, sizeof(pct_s), "%d%%", pct);
+  }
+  int16_t date_w = date[0] ? prv_band_text_size(date).w : 0;
+  int16_t batt_w = s_battery == BATT_ICON ? BATT_W + 2
+                 : s_battery == BATT_PERCENT ? prv_band_text_size(pct_s).w : 0;
+
+  int16_t cy = top + BAND_LINE_Y;
+  int16_t date_x, batt_x;
+#if defined(PBL_ROUND)
+  int16_t gap = (date_w && batt_w) ? BAND_GAP : 0;
+  date_x = (s_w - (date_w + gap + batt_w)) / 2;
+  batt_x = date_x + date_w + gap;
+#else
+  date_x = BAND_SIDE;
+  batt_x = s_w - BAND_SIDE - batt_w;
+#endif
+
+  graphics_context_set_text_color(ctx, GColorWhite);
+  if (date[0]) {
+    prv_band_text(ctx, date, date_x, cy, date_w);
+  }
+  if (s_battery == BATT_ICON) {
+    prv_draw_batt_icon(ctx, batt_x, cy, pct);
+  } else if (s_battery == BATT_PERCENT) {
+    prv_band_text(ctx, pct_s, batt_x, cy, batt_w);
+  }
+}
+
+static void prv_apply_band(void) {
+  if (s_band_layer) {
+    layer_set_hidden(s_band_layer, !prv_band_visible());
+    layer_mark_dirty(s_band_layer);
+  }
+}
+
 // ==========================================================================
 // Services: battery, tick
 // ==========================================================================
 
-// Fires on level and plug changes alike; the dial redraws to follow either.
 static void prv_battery_handler(BatteryChargeState charge) {
-  layer_mark_dirty(s_dial_layer);
+  if (s_battery != BATT_OFF) {
+    layer_mark_dirty(s_band_layer);
+  }
 }
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
@@ -842,10 +1025,25 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     persist_write_int(PERSIST_KEY_HAND_MODE, s_hand_mode);
   }
 
-  t = dict_find(iter, MESSAGE_KEY_SHOW_MINUTE);
+  t = dict_find(iter, MESSAGE_KEY_MINUTE_STYLE);
   if (t) {
-    s_show_minute = prv_tuple_int(t) != 0;
-    persist_write_bool(PERSIST_KEY_SHOW_MINUTE, s_show_minute);
+    int32_t v = prv_tuple_int(t);
+    s_minute_style = (v >= MINUTE_OFF && v <= MINUTE_OUTSIDE) ? v : MINUTE_CIRCLE;
+    persist_write_int(PERSIST_KEY_MINUTE_STYLE, s_minute_style);
+  }
+
+  t = dict_find(iter, MESSAGE_KEY_DATE_FORMAT);
+  if (t) {
+    int32_t v = prv_tuple_int(t);
+    s_date_format = (v >= DATE_OFF && v <= DATE_MONTH) ? v : DATE_WDAY;
+    persist_write_int(PERSIST_KEY_DATE_FORMAT, s_date_format);
+  }
+
+  t = dict_find(iter, MESSAGE_KEY_BATTERY);
+  if (t) {
+    int32_t v = prv_tuple_int(t);
+    s_battery = (v >= BATT_OFF && v <= BATT_PERCENT) ? v : BATT_ICON;
+    persist_write_int(PERSIST_KEY_BATTERY, s_battery);
   }
 
   t = dict_find(iter, MESSAGE_KEY_MINUTE_COLON);
@@ -886,6 +1084,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   if (s_dial_layer) {
     layer_mark_dirty(s_dial_layer);
   }
+  prv_apply_band();
 }
 
 static void prv_window_load(Window *window) {
@@ -905,10 +1104,20 @@ static void prv_window_load(Window *window) {
   s_dial_layer = layer_create(bounds);
   layer_set_update_proc(s_dial_layer, prv_dial_draw);
   layer_add_child(root, s_dial_layer);
+
+  s_band_font = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_FONT_MONTSERRAT_18));
+  s_band_layer = layer_create(bounds);
+  layer_set_update_proc(s_band_layer, prv_band_draw);
+  layer_add_child(root, s_band_layer);
+  prv_apply_band();
 }
 
 static void prv_window_unload(Window *window) {
+  layer_destroy(s_band_layer);
+  s_band_layer = NULL;
+  fonts_unload_custom_font(s_band_font);
   layer_destroy(s_dial_layer);
+  s_dial_layer = NULL;
   gpath_destroy(s_hand_path);
   gpath_destroy(s_bar_path);
   for (unsigned d = 0; d < 10; d++) {
@@ -935,8 +1144,21 @@ static void prv_init(void) {
     // Migration from the "full length" boolean.
     s_hand_mode = persist_read_bool(PERSIST_KEY_HAND_FULL) ? HAND_FULL : HAND_NEEDLE;
   }
-  s_show_minute = persist_exists(PERSIST_KEY_SHOW_MINUTE)
-      ? persist_read_bool(PERSIST_KEY_SHOW_MINUTE) : true;
+  if (persist_exists(PERSIST_KEY_MINUTE_STYLE)) {
+    s_minute_style = prv_clamp(persist_read_int(PERSIST_KEY_MINUTE_STYLE),
+                               MINUTE_OUTSIDE, MINUTE_CIRCLE);
+  } else {
+    // Migration from the "minute circle" boolean, on by default.
+    s_minute_style = (!persist_exists(PERSIST_KEY_SHOW_MINUTE)
+                      || persist_read_bool(PERSIST_KEY_SHOW_MINUTE))
+        ? MINUTE_CIRCLE : MINUTE_OFF;
+  }
+  s_date_format = persist_exists(PERSIST_KEY_DATE_FORMAT)
+      ? prv_clamp(persist_read_int(PERSIST_KEY_DATE_FORMAT), DATE_MONTH, DATE_WDAY)
+      : DATE_WDAY;
+  s_battery = persist_exists(PERSIST_KEY_BATTERY)
+      ? prv_clamp(persist_read_int(PERSIST_KEY_BATTERY), BATT_PERCENT, BATT_ICON)
+      : BATT_ICON;
   if (persist_exists(PERSIST_KEY_SCALE_STYLE)) {
     s_scale_style = prv_clamp(persist_read_int(PERSIST_KEY_SCALE_STYLE),
                               SCALE_QUARTERS, SCALE_QUARTERS);

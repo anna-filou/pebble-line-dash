@@ -19,12 +19,14 @@
       "watchface": true
     },
     "messageKeys": [
-      "SHOW_MINUTE",
+      "MINUTE_STYLE",
       "HAND_STYLE",
       "ACCENT_COLOR",
       "MINUTE_COLON",
       "HOUR_SIZE",
-      "SCALE_STYLE"
+      "SCALE_STYLE",
+      "DATE_FORMAT",
+      "BATTERY"
     ],
     "resources": {
       "media": [
@@ -579,19 +581,9 @@
         },
         {
           "type": "font",
-          "name": "FONT_MONTSERRAT_P24",
+          "name": "FONT_MONTSERRAT_18",
           "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÌÎÏÔÙÛÇÍÓÚÑ]",
-          "targetPlatforms": [
-            "emery",
-            "gabbro"
-          ]
-        },
-        {
-          "type": "font",
-          "name": "FONT_MONTSERRAT_P30",
-          "file": "fonts/Montserrat-SemiBold.ttf",
-          "characterRegex": "[0-9A-Z %ÄÖÜÀÁÂÉÈÊËÌÎÏÔÙÛÇÍÓÚÑ]",
+          "characterRegex": "[0-9A-Z %./ÄÖÜÀÁÂÉÈÊËÌÎÏÔÙÛÇÍÓÚÑ]",
           "targetPlatforms": [
             "emery",
             "gabbro"
